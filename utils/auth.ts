@@ -1,5 +1,5 @@
 import apiFetch from "../apiFetch";
-import { BASE_URL } from "../constants";
+import { API_V2_URL, BASE_URL } from "../constants";
 
 async function parseErrorResponse(
   response: Response,
@@ -85,7 +85,7 @@ const auth = {
   },
 
   requestPasswordReset: async (email: string) => {
-    const response = await fetch(`${BASE_URL}/auth/request-password-reset`, {
+    const response = await fetch(`${API_V2_URL}/auth/request-password-reset`, {
       method: "POST",
       headers: publicHeaders,
       body: JSON.stringify({ email }),
@@ -97,7 +97,7 @@ const auth = {
   },
 
   vaildateResetToken: async (email: string, token: string) => {
-    const response = await fetch(`${BASE_URL}/auth/validate-reset-token`, {
+    const response = await fetch(`${API_V2_URL}/auth/validate-reset-token`, {
       method: "POST",
       headers: publicHeaders,
       body: JSON.stringify({ email, token }),
@@ -108,7 +108,7 @@ const auth = {
     return await response.json();
   },
   resetpassword: async (email: string, token: string, newPassword: string) => {
-    const response = await fetch(`${BASE_URL}/auth/reset-password`, {
+    const response = await fetch(`${API_V2_URL}/auth/reset-password`, {
       method: "POST",
       headers: publicHeaders,
       body: JSON.stringify({ email, token, newPassword }),
