@@ -163,6 +163,38 @@ describe("requestPasswordReset before the v2 routes are deployed", () => {
         routeMissing("/api/v2/auth/request-password-reset")
       )
       .mockResolvedValueOnce(
+        jsonResponse(429, {
+          statusCode: 429,
+          success: false,
+          error: "Too Many Requests",
+          message: "Too many requests. Please wait a moment and try again.",
+        })
+      );
+    await expect(request()).rejects.toThrow(
+      "Too many requests. Please wait a moment and try again."
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers an unknown email on the v1 fallback like a known one", async () => {
+    const known = jsonResponse(200, {
+      statusCode: 200,
+      success: true,
+      data: { message: "Password reset token sent" },
+      message: "Password reset token sent",
+    });
+    fetchMock
+      .mockResolvedValueOnce(
+        routeMissing("/api/v2/auth/request-password-reset")
+      )
+      .mockResolvedValueOnce(known);
+    const knownResult = await request();
+
+    fetchMock
+      .mockResolvedValueOnce(
+        routeMissing("/api/v2/auth/request-password-reset")
+      )
+      .mockResolvedValueOnce(
         jsonResponse(404, {
           statusCode: 404,
           success: false,
@@ -170,8 +202,8 @@ describe("requestPasswordReset before the v2 routes are deployed", () => {
           message: "User not found",
         })
       );
-    await expect(request()).rejects.toThrow("User not found");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(request()).resolves.toEqual(knownResult);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it.each([

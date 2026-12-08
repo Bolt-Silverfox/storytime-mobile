@@ -24,6 +24,13 @@ const publicHeaders: Record<string, string> = {
 
 const V1_RESET_CODE = /^\d{6}$/;
 
+const RESET_CODE_SENT = {
+  statusCode: 200,
+  success: true,
+  data: { message: "Password reset token sent" },
+  message: "Password reset token sent",
+};
+
 const postPublic = (url: string, body: string) =>
   fetch(url, { method: "POST", headers: publicHeaders, body });
 
@@ -142,10 +149,12 @@ const auth = {
       `${BASE_URL}/auth/request-password-reset`,
       body
     );
-    if (!v1Response.ok) {
-      await parseErrorResponse(v1Response, fallbackMessage);
+    if (v1Response.ok) return await v1Response.json();
+    const v1Error = await readErrorBody(v1Response);
+    if (v1Error?.message === "User not found") {
+      return RESET_CODE_SENT;
     }
-    return await v1Response.json();
+    throw new Error(v1Error?.message || fallbackMessage);
   },
 
   vaildateResetToken: async (email: string, token: string) =>
