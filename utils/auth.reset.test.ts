@@ -1,14 +1,23 @@
 import auth from "./auth";
 
 jest.mock("../apiFetch", () => ({ __esModule: true, default: jest.fn() }));
+const mockConstants: { API_V2_URL: string | undefined } = {
+  API_V2_URL: undefined,
+};
 jest.mock("../constants", () => ({
   BASE_URL: "https://api.test/api/v1",
-  API_V2_URL: jest
-    .requireActual("../constants")
-    .toApiV2Url("https://api.test/api/v1"),
+  get API_V2_URL() {
+    return mockConstants.API_V2_URL;
+  },
 }));
 
 const fetchMock = jest.fn();
+
+beforeEach(() => {
+  mockConstants.API_V2_URL = jest
+    .requireActual("../constants")
+    .toApiV2Url("https://api.test/api/v1");
+});
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -293,5 +302,46 @@ describe("auth calls outside the reset flow", () => {
   it("keeps send-verification on v1", async () => {
     await auth.resendVerificationEmail("parent@example.com");
     expect(sentUrl()).toBe("https://api.test/api/v1/auth/send-verification");
+  });
+});
+
+describe("reset calls when BASE_URL has no v2 counterpart", () => {
+  beforeEach(() => {
+    mockConstants.API_V2_URL = undefined;
+  });
+
+  it("requests the code from v1 without calling an undefined v2 URL", async () => {
+    await expect(
+      auth.requestPasswordReset("parent@example.com")
+    ).resolves.toEqual(successBody(200));
+    expect(sentUrls()).toEqual([
+      "https://api.test/api/v1/auth/request-password-reset",
+    ]);
+  });
+
+  it.each([
+    [
+      "vaildateResetToken",
+      () => auth.vaildateResetToken("parent@example.com", "01234567"),
+      "Failed to validate reset token",
+    ],
+    [
+      "resetpassword",
+      () => auth.resetpassword("parent@example.com", "01234567", "Secret123!"),
+      "Password reset failed",
+    ],
+  ])(
+    "%s rejects an 8-digit code without sending it",
+    async (_name, call, message) => {
+      await expect(call()).rejects.toThrow(message);
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("still sends a 6-digit code to v1", async () => {
+    await auth.vaildateResetToken("parent@example.com", "012345");
+    expect(sentUrls()).toEqual([
+      "https://api.test/api/v1/auth/validate-reset-token",
+    ]);
   });
 });

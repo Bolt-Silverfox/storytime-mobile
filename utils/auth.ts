@@ -52,6 +52,7 @@ async function postResetCode(
   fallbackMessage: string
 ) {
   const baseUrl = V1_RESET_CODE.test(token) ? BASE_URL : API_V2_URL;
+  if (!baseUrl) throw new Error(fallbackMessage);
   const response = await postPublic(`${baseUrl}/auth/${path}`, body);
   if (response.ok) return await response.json();
   const errorBody = await readErrorBody(response);
@@ -126,14 +127,16 @@ const auth = {
   requestPasswordReset: async (email: string) => {
     const fallbackMessage = "Failed to request password reset";
     const body = JSON.stringify({ email });
-    const v2Response = await postPublic(
-      `${API_V2_URL}/auth/request-password-reset`,
-      body
-    );
-    if (v2Response.ok) return await v2Response.json();
-    const v2Error = await readErrorBody(v2Response);
-    if (!isMissingV2Route(v2Response, v2Error, "request-password-reset")) {
-      throw new Error(v2Error?.message || fallbackMessage);
+    if (API_V2_URL) {
+      const v2Response = await postPublic(
+        `${API_V2_URL}/auth/request-password-reset`,
+        body
+      );
+      if (v2Response.ok) return await v2Response.json();
+      const v2Error = await readErrorBody(v2Response);
+      if (!isMissingV2Route(v2Response, v2Error, "request-password-reset")) {
+        throw new Error(v2Error?.message || fallbackMessage);
+      }
     }
     const v1Response = await postPublic(
       `${BASE_URL}/auth/request-password-reset`,
