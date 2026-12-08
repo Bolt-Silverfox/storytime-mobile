@@ -107,6 +107,164 @@ describe.each(resetCalls)("$name", ({ path, call, body }) => {
   });
 });
 
+const routeMissing = (path: string) =>
+  jsonResponse(404, {
+    statusCode: 404,
+    success: false,
+    error: "Not Found",
+    message: `Cannot POST ${path}`,
+    path,
+  });
+
+const notJson = (status: number) => ({
+  ok: false,
+  status,
+  json: async () => {
+    throw new SyntaxError("Unexpected token <");
+  },
+});
+
+const sentUrls = () => fetchMock.mock.calls.map(([url]) => url as string);
+
+describe("requestPasswordReset before the v2 routes are deployed", () => {
+  const request = () => auth.requestPasswordReset("parent@example.com");
+
+  it("asks v1 for a code when v2 answers with a missing-route 404", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        routeMissing("/api/v2/auth/request-password-reset")
+      )
+      .mockResolvedValueOnce(jsonResponse(200, successBody(200)));
+    await expect(request()).resolves.toEqual(successBody(200));
+    expect(sentUrls()).toEqual([
+      "https://api.test/api/v2/auth/request-password-reset",
+      "https://api.test/api/v1/auth/request-password-reset",
+    ]);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      email: "parent@example.com",
+    });
+    expect(fetchMock.mock.calls[1][1].headers).toMatchObject({
+      "Content-Type": "application/json",
+    });
+  });
+
+  it("throws the v1 message when the v1 fallback fails", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        routeMissing("/api/v2/auth/request-password-reset")
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(404, {
+          statusCode: 404,
+          success: false,
+          error: "Not Found",
+          message: "User not found",
+        })
+      );
+    await expect(request()).rejects.toThrow("User not found");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "a v2 404 from the reset handler",
+      jsonResponse(404, {
+        statusCode: 404,
+        success: false,
+        error: "Not Found",
+        message: "Invalid reset token",
+      }),
+      "Invalid reset token",
+    ],
+    [
+      "a missing-route 404 for another path",
+      routeMissing("/api/v2/auth/reset-password"),
+      "Cannot POST /api/v2/auth/reset-password",
+    ],
+    [
+      "a 404 without a JSON body",
+      notJson(404),
+      "Failed to request password reset",
+    ],
+    [
+      "a missing-route message on a non-404 status",
+      jsonResponse(405, {
+        statusCode: 405,
+        success: false,
+        error: "Method Not Allowed",
+        message: "Cannot POST /api/v2/auth/request-password-reset",
+      }),
+      "Cannot POST /api/v2/auth/request-password-reset",
+    ],
+  ])("does not fall back on %s", async (_case, response, message) => {
+    fetchMock.mockResolvedValueOnce(response);
+    await expect(request()).rejects.toThrow(message);
+    expect(sentUrls()).toEqual([
+      "https://api.test/api/v2/auth/request-password-reset",
+    ]);
+  });
+});
+
+describe.each([
+  {
+    name: "vaildateResetToken",
+    path: "validate-reset-token",
+    call: (token: string) =>
+      auth.vaildateResetToken("parent@example.com", token),
+    fallbackMessage: "Failed to validate reset token",
+  },
+  {
+    name: "resetpassword",
+    path: "reset-password",
+    call: (token: string) =>
+      auth.resetpassword("parent@example.com", token, "Secret123!"),
+    fallbackMessage: "Password reset failed",
+  },
+])(
+  "$name routes the code to the version that issued it",
+  ({ path, call, fallbackMessage }) => {
+    it("sends a 6-digit code to v1 only", async () => {
+      await expect(call("012345")).resolves.toEqual(successBody(200));
+      expect(sentUrls()).toEqual([`https://api.test/api/v1/auth/${path}`]);
+      expect(sentBody().token).toBe("012345");
+    });
+
+    it("does not resend a rejected 6-digit code to v2", async () => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(404, {
+          statusCode: 404,
+          success: false,
+          error: "Not Found",
+          message: "Invalid reset token",
+        })
+      );
+      await expect(call("012345")).rejects.toThrow("Invalid reset token");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not resend a rejected 8-digit code to v1", async () => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(404, {
+          statusCode: 404,
+          success: false,
+          error: "Not Found",
+          message: "Invalid reset token",
+        })
+      );
+      await expect(call("01234567")).rejects.toThrow("Invalid reset token");
+      expect(sentUrls()).toEqual([`https://api.test/api/v2/auth/${path}`]);
+    });
+
+    it("hides the routing message when v2 is missing for an 8-digit code", async () => {
+      fetchMock.mockResolvedValueOnce(routeMissing(`/api/v2/auth/${path}`));
+      const result = call("01234567");
+      await expect(result).rejects.toThrow(fallbackMessage);
+      await expect(result).rejects.not.toThrow(/Cannot POST/);
+      expect(sentUrls()).toEqual([`https://api.test/api/v2/auth/${path}`]);
+    });
+  }
+);
+
 describe("toApiV2Url", () => {
   const { toApiV2Url } = jest.requireActual("../constants");
 

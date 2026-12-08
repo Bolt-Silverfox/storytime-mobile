@@ -22,6 +22,45 @@ const publicHeaders: Record<string, string> = {
   ...(API_KEY ? { "X-API-Key": API_KEY } : {}),
 };
 
+const V1_RESET_CODE = /^\d{6}$/;
+
+const postPublic = (url: string, body: string) =>
+  fetch(url, { method: "POST", headers: publicHeaders, body });
+
+async function readErrorBody(
+  response: Response
+): Promise<{ message?: string } | null> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+const isMissingV2Route = (
+  response: Response,
+  errorBody: { message?: string } | null,
+  path: string
+) =>
+  response.status === 404 &&
+  errorBody?.message === `Cannot POST /api/v2/auth/${path}`;
+
+async function postResetCode(
+  path: string,
+  token: string,
+  body: string,
+  fallbackMessage: string
+) {
+  const baseUrl = V1_RESET_CODE.test(token) ? BASE_URL : API_V2_URL;
+  const response = await postPublic(`${baseUrl}/auth/${path}`, body);
+  if (response.ok) return await response.json();
+  const errorBody = await readErrorBody(response);
+  if (isMissingV2Route(response, errorBody, path)) {
+    throw new Error(fallbackMessage);
+  }
+  throw new Error(errorBody?.message || fallbackMessage);
+}
+
 const auth = {
   logout: async () => {
     const response = await apiFetch(`${BASE_URL}/auth/logout`, {
@@ -85,39 +124,41 @@ const auth = {
   },
 
   requestPasswordReset: async (email: string) => {
-    const response = await fetch(`${API_V2_URL}/auth/request-password-reset`, {
-      method: "POST",
-      headers: publicHeaders,
-      body: JSON.stringify({ email }),
-    });
-    if (!response.ok) {
-      await parseErrorResponse(response, "Failed to request password reset");
+    const fallbackMessage = "Failed to request password reset";
+    const body = JSON.stringify({ email });
+    const v2Response = await postPublic(
+      `${API_V2_URL}/auth/request-password-reset`,
+      body
+    );
+    if (v2Response.ok) return await v2Response.json();
+    const v2Error = await readErrorBody(v2Response);
+    if (!isMissingV2Route(v2Response, v2Error, "request-password-reset")) {
+      throw new Error(v2Error?.message || fallbackMessage);
     }
-    return await response.json();
+    const v1Response = await postPublic(
+      `${BASE_URL}/auth/request-password-reset`,
+      body
+    );
+    if (!v1Response.ok) {
+      await parseErrorResponse(v1Response, fallbackMessage);
+    }
+    return await v1Response.json();
   },
 
-  vaildateResetToken: async (email: string, token: string) => {
-    const response = await fetch(`${API_V2_URL}/auth/validate-reset-token`, {
-      method: "POST",
-      headers: publicHeaders,
-      body: JSON.stringify({ email, token }),
-    });
-    if (!response.ok) {
-      await parseErrorResponse(response, "Failed to validate reset token");
-    }
-    return await response.json();
-  },
-  resetpassword: async (email: string, token: string, newPassword: string) => {
-    const response = await fetch(`${API_V2_URL}/auth/reset-password`, {
-      method: "POST",
-      headers: publicHeaders,
-      body: JSON.stringify({ email, token, newPassword }),
-    });
-    if (!response.ok) {
-      await parseErrorResponse(response, "Password reset failed");
-    }
-    return await response.json();
-  },
+  vaildateResetToken: async (email: string, token: string) =>
+    postResetCode(
+      "validate-reset-token",
+      token,
+      JSON.stringify({ email, token }),
+      "Failed to validate reset token"
+    ),
+  resetpassword: async (email: string, token: string, newPassword: string) =>
+    postResetCode(
+      "reset-password",
+      token,
+      JSON.stringify({ email, token, newPassword }),
+      "Password reset failed"
+    ),
   setInAppPin: async (pin: string) => {
     const response = await apiFetch(`${BASE_URL}/user/me/pin`, {
       method: "POST",
