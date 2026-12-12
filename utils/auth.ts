@@ -1,5 +1,5 @@
 import apiFetch from "../apiFetch";
-import { BASE_URL } from "../constants";
+import { API_V2_URL, BASE_URL } from "../constants";
 
 async function parseErrorResponse(
   response: Response,
@@ -21,6 +21,24 @@ const publicHeaders: Record<string, string> = {
   "Content-Type": "application/json",
   ...(API_KEY ? { "X-API-Key": API_KEY } : {}),
 };
+
+const V1_RESET_CODE = /^\d{6}$/;
+
+const postPublic = (url: string, body: string) =>
+  fetch(url, { method: "POST", headers: publicHeaders, body });
+
+async function postResetCode(
+  path: string,
+  token: string,
+  body: string,
+  fallbackMessage: string
+) {
+  const baseUrl = V1_RESET_CODE.test(token) ? BASE_URL : API_V2_URL;
+  if (!baseUrl) throw new Error(fallbackMessage);
+  const response = await postPublic(`${baseUrl}/auth/${path}`, body);
+  if (!response.ok) await parseErrorResponse(response, fallbackMessage);
+  return await response.json();
+}
 
 const auth = {
   logout: async () => {
@@ -85,39 +103,30 @@ const auth = {
   },
 
   requestPasswordReset: async (email: string) => {
-    const response = await fetch(`${BASE_URL}/auth/request-password-reset`, {
-      method: "POST",
-      headers: publicHeaders,
-      body: JSON.stringify({ email }),
-    });
+    const response = await postPublic(
+      `${API_V2_URL ?? BASE_URL}/auth/request-password-reset`,
+      JSON.stringify({ email })
+    );
     if (!response.ok) {
       await parseErrorResponse(response, "Failed to request password reset");
     }
     return await response.json();
   },
 
-  vaildateResetToken: async (email: string, token: string) => {
-    const response = await fetch(`${BASE_URL}/auth/validate-reset-token`, {
-      method: "POST",
-      headers: publicHeaders,
-      body: JSON.stringify({ email, token }),
-    });
-    if (!response.ok) {
-      await parseErrorResponse(response, "Failed to validate reset token");
-    }
-    return await response.json();
-  },
-  resetpassword: async (email: string, token: string, newPassword: string) => {
-    const response = await fetch(`${BASE_URL}/auth/reset-password`, {
-      method: "POST",
-      headers: publicHeaders,
-      body: JSON.stringify({ email, token, newPassword }),
-    });
-    if (!response.ok) {
-      await parseErrorResponse(response, "Password reset failed");
-    }
-    return await response.json();
-  },
+  vaildateResetToken: async (email: string, token: string) =>
+    postResetCode(
+      "validate-reset-token",
+      token,
+      JSON.stringify({ email, token }),
+      "Failed to validate reset token"
+    ),
+  resetpassword: async (email: string, token: string, newPassword: string) =>
+    postResetCode(
+      "reset-password",
+      token,
+      JSON.stringify({ email, token, newPassword }),
+      "Password reset failed"
+    ),
   setInAppPin: async (pin: string) => {
     const response = await apiFetch(`${BASE_URL}/user/me/pin`, {
       method: "POST",
