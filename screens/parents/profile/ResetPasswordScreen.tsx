@@ -63,7 +63,7 @@ const ResetPasswordScreen = () => {
 
     await resetPassword({
       email: user!.email,
-      token,
+      token: result.data.token,
       newPassword,
       setErrorCb: setError,
       onSuccess: () => {
