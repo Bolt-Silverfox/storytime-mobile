@@ -24,8 +24,33 @@ const publicHeaders: Record<string, string> = {
 
 const V1_RESET_CODE = /^\d{6}$/;
 
+const RESET_CODE_SENT = {
+  statusCode: 200,
+  success: true,
+  data: { message: "Password reset token sent" },
+  message: "Password reset token sent",
+};
+
 const postPublic = (url: string, body: string) =>
   fetch(url, { method: "POST", headers: publicHeaders, body });
+
+async function readErrorBody(
+  response: Response
+): Promise<{ message?: string } | null> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+const isMissingV2Route = (
+  response: Response,
+  errorBody: { message?: string } | null,
+  path: string
+) =>
+  response.status === 404 &&
+  errorBody?.message === `Cannot POST /api/v2/auth/${path}`;
 
 async function postResetCode(
   path: string,
@@ -36,8 +61,12 @@ async function postResetCode(
   const baseUrl = V1_RESET_CODE.test(token) ? BASE_URL : API_V2_URL;
   if (!baseUrl) throw new Error(fallbackMessage);
   const response = await postPublic(`${baseUrl}/auth/${path}`, body);
-  if (!response.ok) await parseErrorResponse(response, fallbackMessage);
-  return await response.json();
+  if (response.ok) return await response.json();
+  const errorBody = await readErrorBody(response);
+  if (isMissingV2Route(response, errorBody, path)) {
+    throw new Error(fallbackMessage);
+  }
+  throw new Error(errorBody?.message || fallbackMessage);
 }
 
 const auth = {
@@ -103,14 +132,29 @@ const auth = {
   },
 
   requestPasswordReset: async (email: string) => {
-    const response = await postPublic(
-      `${API_V2_URL ?? BASE_URL}/auth/request-password-reset`,
-      JSON.stringify({ email })
-    );
-    if (!response.ok) {
-      await parseErrorResponse(response, "Failed to request password reset");
+    const fallbackMessage = "Failed to request password reset";
+    const body = JSON.stringify({ email });
+    if (API_V2_URL) {
+      const v2Response = await postPublic(
+        `${API_V2_URL}/auth/request-password-reset`,
+        body
+      );
+      if (v2Response.ok) return await v2Response.json();
+      const v2Error = await readErrorBody(v2Response);
+      if (!isMissingV2Route(v2Response, v2Error, "request-password-reset")) {
+        throw new Error(v2Error?.message || fallbackMessage);
+      }
     }
-    return await response.json();
+    const v1Response = await postPublic(
+      `${BASE_URL}/auth/request-password-reset`,
+      body
+    );
+    if (v1Response.ok) return await v1Response.json();
+    const v1Error = await readErrorBody(v1Response);
+    if (v1Error?.message === "User not found") {
+      return RESET_CODE_SENT;
+    }
+    throw new Error(v1Error?.message || fallbackMessage);
   },
 
   vaildateResetToken: async (email: string, token: string) =>
