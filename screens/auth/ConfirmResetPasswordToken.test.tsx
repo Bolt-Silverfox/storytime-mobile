@@ -1,4 +1,5 @@
 import TestRenderer, { act } from "react-test-renderer";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { StyleSheet, Text, useWindowDimensions } from "react-native";
 import { lightTokens } from "../../theme/tokens";
 import ConfirmResetPasswordTokenScreen, {
@@ -6,6 +7,8 @@ import ConfirmResetPasswordTokenScreen, {
 } from "./ConfirmResetPasswordToken";
 
 const mockValidatePasswordReset = jest.fn();
+const mockRequestPasswordReset = jest.fn();
+const mockResendVerificationEmail = jest.fn();
 const mockNavigate = jest.fn();
 
 jest.mock("@react-navigation/native", () => ({
@@ -22,7 +25,8 @@ jest.mock("../../contexts/AuthContext", () => ({
   default: () => ({
     isLoading: false,
     validatePasswordReset: mockValidatePasswordReset,
-    resendVerificationEmail: jest.fn(),
+    requestPasswordReset: mockRequestPasswordReset,
+    resendVerificationEmail: mockResendVerificationEmail,
   }),
 }));
 jest.mock("../../styles", () => {
@@ -210,5 +214,63 @@ describe("reset code entry", () => {
     expect(boxText()).toBe("12345678");
     pressVerify();
     expect(mockValidatePasswordReset.mock.calls[0][0].token).toBe("12345678");
+  });
+});
+
+describe("resend code", () => {
+  afterEach(() => act(() => tree.unmount()));
+  beforeEach(() => {
+    mockRequestPasswordReset.mockReset();
+    mockResendVerificationEmail.mockReset();
+    (AsyncStorage.setItem as jest.Mock).mockClear();
+    mockWidth(375);
+  });
+
+  const pressResend = () =>
+    act(() => {
+      tree.root
+        .find((n: Instance) => n.props.children === "Resend OTP")
+        .props.onPress();
+    });
+  const hasText = (text: string) =>
+    tree.root.findAll((n: Instance) => n.props.children === text).length > 0;
+
+  it("requests a new reset code for the same email", async () => {
+    renderScreen();
+    await act(async () => {});
+    pressResend();
+    expect(mockResendVerificationEmail).not.toHaveBeenCalled();
+    expect(mockRequestPasswordReset).toHaveBeenCalledTimes(1);
+    expect(mockRequestPasswordReset.mock.calls[0][0].email).toBe(
+      "parent@example.com"
+    );
+  });
+
+  it("restarts the countdown and confirms only after the request succeeds", async () => {
+    renderScreen();
+    await act(async () => {});
+    (AsyncStorage.setItem as jest.Mock).mockClear();
+    pressResend();
+    expect(hasText("Otp resent successfully")).toBe(false);
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    await act(async () => {
+      await mockRequestPasswordReset.mock.calls[0][0].onSuccess();
+    });
+    expect(hasText("Otp resent successfully")).toBe(true);
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith(
+      "reset_password_otp_expiry",
+      expect.any(String)
+    );
+  });
+
+  it("shows the request error through the screen error callback", async () => {
+    renderScreen();
+    await act(async () => {});
+    pressResend();
+    act(() => {
+      mockRequestPasswordReset.mock.calls[0][0].setErrorCb("Too many requests");
+    });
+    expect(hasText("Too many requests")).toBe(true);
+    expect(hasText("Otp resent successfully")).toBe(false);
   });
 });

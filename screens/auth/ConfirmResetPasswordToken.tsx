@@ -56,8 +56,7 @@ const ConfirmResetPasswordTokenScreen = () => {
   const [otp, setOtp] = useState("");
   const otpRef = useRef<OtpInputRef>(null);
   const [successMessage, setSuccesMessage] = useState("");
-  const { isLoading, validatePasswordReset, resendVerificationEmail } =
-    useAuth();
+  const { isLoading, validatePasswordReset, requestPasswordReset } = useAuth();
   const isCodeComplete = VALID_RESET_CODE.test(otp);
   const [countDown, setCountdown] = useState(OTP_DURATION);
 
@@ -71,18 +70,18 @@ const ConfirmResetPasswordTokenScreen = () => {
     if (digits !== text) otpRef.current?.setValue(digits);
   };
 
-  const handleResendEmail = async () => {
+  const handleResendEmail = () => {
     setSuccesMessage("");
-    const data = await resendVerificationEmail({
+    requestPasswordReset({
       email: route.params.email.trim(),
       setErrorCb: setError,
+      onSuccess: async () => {
+        const expiry = Date.now() + OTP_DURATION * 1000;
+        await AsyncStorage.setItem(RESET_EXPIRY_KEY, String(expiry));
+        setCountdown(OTP_DURATION);
+        setSuccesMessage("Otp resent successfully");
+      },
     });
-    if (data.success) {
-      const expiry = Date.now() + OTP_DURATION * 1000;
-      await AsyncStorage.setItem(RESET_EXPIRY_KEY, String(expiry));
-      setCountdown(OTP_DURATION);
-      setSuccesMessage("Otp resent successfully");
-    }
   };
 
   useEffect(() => {
