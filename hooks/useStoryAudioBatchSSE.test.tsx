@@ -95,20 +95,27 @@ it("ignores events from a replaced batch's stream", async () => {
     renderer = TestRenderer.create(<Probe batchJobId="job-a" />);
   });
   await act(async () => {
+    mockTokenRequests[0].resolve("token");
+  });
+  const stale = mockSources.find((s) => s.url.endsWith("/job-a"));
+  if (!stale) throw new Error("job-a stream was not opened");
+
+  await act(async () => {
     renderer.update(<Probe batchJobId="job-b" />);
   });
   await act(async () => {
-    mockTokenRequests[1].resolve("token");
-    mockTokenRequests[0].resolve("token");
-  });
-
-  const stale = mockSources.find((s) => s.url.endsWith("/job-a"));
-  await act(async () => {
-    stale?.emit(
+    stale.emit(
       "progress",
       JSON.stringify({
         type: "progress",
         result: { paragraphIndex: 0, audioUrl: "https://cdn.test/a-0.mp3" },
+      })
+    );
+    stale.emit(
+      "completed",
+      JSON.stringify({
+        type: "completed",
+        result: { totalParagraphs: 1, failedParagraphs: 0 },
       })
     );
   });
@@ -116,6 +123,7 @@ it("ignores events from a replaced batch's stream", async () => {
   expect(latest?.jobId).toBe("job-b");
   expect(latest?.completedParagraphs).toEqual([]);
   expect(latest?.status).toBe("connecting");
+  expect(latest?.totalParagraphs).toBeUndefined();
   renderer.unmount();
 });
 
