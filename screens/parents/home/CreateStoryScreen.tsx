@@ -19,7 +19,7 @@ import useGenerateStoryAsync from "../../../hooks/tanstack/mutationHooks/useGene
 import { StoryNavigatorProp } from "../../../Navigation/StoryNavigator";
 import { GenerateStoryInput } from "../../../types";
 import { useTheme } from "../../../theme/ThemeContext";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
+import { getUserFacingError } from "../../../utils/errorMessages";
 
 /** Split a comma/newline separated field into a trimmed, de-duped list. */
 const parseList = (value: string): string[] =>
@@ -101,12 +101,9 @@ const CreateStoryScreen = () => {
         });
       },
       onError: (err) => {
-        // useGenerateStoryAsync collapses the ApiError to a plain Error, so the
-        // status is already gone; keep the screen's own copy as the fallback
-        // rather than letting it degrade to the module-level generic string.
         setError(
-          sanitizeUserFacingMessage(
-            err instanceof Error ? err.message : undefined,
+          getUserFacingError(
+            err,
             "We couldn't start your story. Please try again."
           )
         );

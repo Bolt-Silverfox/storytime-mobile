@@ -180,7 +180,7 @@ describe("sanitizeUserFacingMessage", () => {
     );
   });
 
-  it("reports offline errors as offline, ahead of any fallback", () => {
+  it("never calls a bare message offline", () => {
     // expo/fetch (the global fetch since SDK 56) prefixes the native
     // description with "fetch failed: ", so that is the shape this app sees
     // today. The bare forms below are the same NSURLError/OkHttp descriptions
@@ -198,7 +198,8 @@ describe("sanitizeUserFacingMessage", () => {
       "The network connection was lost.",
       "timeout",
     ]) {
-      expect(sanitizeUserFacingMessage(transport, "nope")).toBe(OFFLINE);
+      expect(sanitizeUserFacingMessage(transport, "nope")).toBe("nope");
+      expect(getUserFacingError(new Error(transport))).toBe(OFFLINE);
     }
   });
 
@@ -340,6 +341,40 @@ describe("getUserFacingError", () => {
   });
 });
 
+describe("getUserFacingError with a site fallback", () => {
+  const SITE = "Failed to link Google account.";
+
+  it.each([
+    [
+      "an HTTP 500 whose body reads like a transport failure",
+      new ApiError("Network request failed", 500),
+      "Something went wrong on our end. Please try again shortly.",
+    ],
+    [
+      "an HTTP 429 with an unshowable body",
+      new ApiError("Throttled", 429),
+      "Too many requests. Please wait a moment and try again.",
+    ],
+    ["a transport failure", new TypeError("Network request failed"), OFFLINE],
+    ["an unrecognised error", new Error("kaboom at line 3"), SITE],
+    ["a thrown string", "Network request failed", SITE],
+  ])("shows the right copy for %s", (_label, thrown, copy) => {
+    expect(getUserFacingError(thrown, SITE)).toBe(copy);
+  });
+
+  it("lets its own copy through a later string sanitiser", () => {
+    for (const copy of [
+      OFFLINE,
+      GENERIC,
+      "Too many requests. Please wait a moment and try again.",
+      "Something went wrong on our end. Please try again shortly.",
+      "We couldn't confirm you're signed in. Please try again.",
+    ]) {
+      expect(sanitizeUserFacingMessage(copy, "nope")).toBe(copy);
+    }
+  });
+});
+
 describe("getUserFacingError with a wrapped ApiError", () => {
   const wrap = (err: unknown) => new Error("wrapped", { cause: err });
 
@@ -418,9 +453,9 @@ describe("sanitizeCouponMessage", () => {
     }
   });
 
-  it("reports offline errors as offline", () => {
+  it("does not call a bare message offline", () => {
     expect(sanitizeCouponMessage("Network request failed", FALLBACK)).toBe(
-      OFFLINE
+      FALLBACK
     );
   });
 

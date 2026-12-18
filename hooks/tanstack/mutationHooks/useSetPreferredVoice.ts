@@ -3,7 +3,7 @@ import { Alert } from "react-native";
 import apiFetch from "../../../apiFetch";
 import { BASE_URL } from "../../../constants";
 import useAuth from "../../../contexts/AuthContext";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
+import { getUserFacingError } from "../../../utils/errorMessages";
 
 const GENERIC_VOICE_ERROR = "Something went wrong. Please try again.";
 
@@ -46,7 +46,7 @@ const useSetPreferredVoice = () => {
       queryClient.invalidateQueries({ queryKey: ["voiceAccess"] });
       Alert.alert(
         "Voice Selection",
-        sanitizeUserFacingMessage(err.message, GENERIC_VOICE_ERROR)
+        getUserFacingError(err, GENERIC_VOICE_ERROR)
       );
     },
   });

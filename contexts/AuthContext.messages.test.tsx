@@ -1,5 +1,6 @@
 import { Text } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
+import { ApiError } from "../apiFetch";
 import auth from "../utils/auth";
 import useAuth, { AuthProvider } from "./AuthContext";
 
@@ -140,6 +141,20 @@ const flows: Record<string, Flow> = {
     run: (setErrorCb) =>
       ctx.validatePinResetOtp({ otp: "123456", setErrorCb } as never),
   },
+  changePassword: {
+    authFn: "changePassword",
+    run: (setErrorCb) =>
+      ctx.changePassword({
+        oldPassword: "Old-pass1!",
+        newPassword: "New-pass1!",
+        setErrorCb,
+        onSuccess: jest.fn(),
+      } as never),
+  },
+  deleteAccount: {
+    authFn: "deleteAccount",
+    run: (setErrorCb) => ctx.deleteAccount(setErrorCb as never),
+  },
   resetPinWithOtp: {
     authFn: "resetInAppPin",
     run: (setErrorCb) =>
@@ -224,4 +239,29 @@ it("does not show a diagnostic that only resembles an auth message", async () =>
   expect(setErrorCb).not.toHaveBeenCalledWith(
     "Invalid password hash for user 123"
   );
+});
+
+it.each(
+  Object.keys(flows).flatMap((flow) => [
+    [
+      flow,
+      new ApiError("Network request failed", 500),
+      "Something went wrong on our end. Please try again shortly.",
+    ],
+    [
+      flow,
+      new TypeError("Network request failed"),
+      "You appear to be offline. Check your connection and try again.",
+    ],
+  ]) as Array<[keyof typeof flows, Error, string]>
+)("%s classifies a thrown %p by the error", async (flow, thrown, copy) => {
+  const { authFn, run } = flows[flow];
+  mockedAuth[authFn].mockRejectedValue(thrown);
+  const setErrorCb = jest.fn();
+  await act(async () => {
+    await Promise.resolve()
+      .then(() => run(setErrorCb))
+      .catch(() => undefined);
+  });
+  expect(setErrorCb).toHaveBeenLastCalledWith(copy);
 });

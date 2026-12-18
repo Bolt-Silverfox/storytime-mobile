@@ -13,9 +13,14 @@ import {
   StoryNavigatorProp,
 } from "../../../Navigation/StoryNavigator";
 import { useTheme } from "../../../theme/ThemeContext";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
+import {
+  getUserFacingError,
+  sanitizeUserFacingMessage,
+} from "../../../utils/errorMessages";
 
 type RoutePropTypes = RouteProp<StoryNavigatorParamList, "generationProgress">;
+
+const GENERATION_FAILED = "Something went wrong while creating your story.";
 
 const clampProgress = (value: number) =>
   Math.max(0, Math.min(100, Math.round(value)));
@@ -85,20 +90,16 @@ const GenerationProgressScreen = () => {
     statusErrored ||
     resultErrored;
 
-  // None of these sources is trusted copy: the SSE `failed` payload and the
-  // polled job body are server text, and the query errors cover transport
-  // failures as well. So the resolved value goes through the allowlist before
-  // it is rendered. Sanitise the result of the `??` chain rather than each
-  // branch, and keep our own copy in the `fallback` argument — a hard-coded
-  // string passed as the FIRST argument would be allowlist-tested and
-  // discarded, which is why useStoryJobSSE deliberately leaves `error` unset.
-  const errorMessage = sanitizeUserFacingMessage(
-    sse.error ??
-      status?.error ??
-      (statusErrored ? statusError?.message : undefined) ??
-      (resultErrored ? resultError?.message : undefined),
-    "Something went wrong while creating your story."
-  );
+  const jobError = sse.error ?? status?.error;
+  const requestError = statusErrored
+    ? statusError
+    : resultErrored
+      ? resultError
+      : undefined;
+  const errorMessage =
+    jobError == null && requestError
+      ? getUserFacingError(requestError, GENERATION_FAILED)
+      : sanitizeUserFacingMessage(jobError, GENERATION_FAILED);
 
   // Prefer live SSE values; fall back to the polled status once SSE has failed.
   // Take the max so the bar never jumps backward during the SSE->poll handoff.
@@ -123,8 +124,8 @@ const GenerationProgressScreen = () => {
       },
       onError: (err) => {
         setCancelError(
-          sanitizeUserFacingMessage(
-            err instanceof Error ? err.message : undefined,
+          getUserFacingError(
+            err,
             "Couldn't cancel — your story may still be generating."
           )
         );
