@@ -23,33 +23,94 @@ const GENERIC = "Something went wrong. Please try again.";
 const OFFLINE =
   "You appear to be offline. Check your connection and try again.";
 
+const PRESERVED_MESSAGES = [
+  "Authentication token has expired",
+  "Custom voices are available on premium plans only.",
+  "Email already exists",
+  "Email already in use",
+  "Email not verified",
+  "Email not verified. Please check your inbox.",
+  "Free users cannot change their voice after selecting one. Upgrade to premium to unlock all voices.",
+  "Incorrect PIN",
+  "Incorrect PIN or no PIN set",
+  "Invalid OTP",
+  "Invalid OTP or PIN mismatch",
+  "Invalid credentials",
+  "invalid credentials",
+  "Invalid email format",
+  "Invalid email or password",
+  "invalid email, try again",
+  "Invalid or expired OTP",
+  "Invalid or expired guest session",
+  "Invalid or expired token",
+  "Invalid password",
+  "Invalid password reset link",
+  "Invalid reset token",
+  "Invalid verification token",
+  "New PIN and confirmation do not match",
+  "New PIN cannot be the same as old PIN",
+  "OTP has expired. Please request a new one.",
+  "OTP is required",
+  "OTP must be exactly 6 digits",
+  "PIN must be exactly 6 digits",
+  "Password is too long (max 32 characters)",
+  "Password must be at least 8 characters long and contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 symbol",
+  "Reset token has expired",
+  "Reset token is required",
+  "Session invalid or expired",
+  "Story limit reached",
+  "Story limit reached. Upgrade to premium for unlimited access.",
+  "The verification code has expired",
+  "Too Many Requests",
+  "Too many requests",
+  "Too many requests. Please wait a moment and try again.",
+  "Unauthorized - invalid or expired guest session",
+  "Upgrade to premium to switch voices",
+  "User with this email already exists",
+  "You do not have access to this voice. Upgrade to premium to unlock all voices.",
+  "You have reached your story limit. Sign up to continue reading!",
+  "You have reached your story limit. Upgrade to premium for unlimited stories!",
+  "You have used all your free stories",
+  "You've already selected a voice. Upgrade to premium to switch voices.",
+  "You\u2019ve made too many requests. Please wait a moment and try again.",
+  "You\u2019ve made too many requests. Please wait a moment and try again, or upgrade to premium for higher limits.",
+  "Your subscription has expired",
+  "password must be longer than or equal to 8 characters",
+  "fullName must be shorter than or equal to 100 characters",
+  "email must be an email",
+  "email should not be empty",
+  "fullName must be a string",
+  "Premium subscription required for custom voices",
+  "Invalid coupon code",
+  "Coupon is no longer valid",
+  "Coupon is no longer valid or has reached its usage limit",
+  "Coupon or account no longer available",
+  "This coupon has expired",
+  "This coupon has no valid free days",
+  "This coupon has reached its usage limit",
+  "This coupon is no longer active",
+  "This coupon is not yet valid",
+  "This coupon type cannot be redeemed here",
+  "You have already redeemed this coupon",
+];
+
 describe("sanitizeUserFacingMessage", () => {
-  it("passes through copy that matches the allowlist", () => {
-    for (const message of [
-      "Email not verified",
-      "Invalid email or password",
-      "Invalid password reset link",
-      "Your subscription has expired",
-      "You have used all your free stories",
-      "Upgrade to premium to switch voices",
-      "Incorrect PIN",
-      "The verification code has expired",
-      // Verbatim from storytime_be/src/coupon/. If the backend rewords one of
-      // these, this test is what tells us the allowlist needs updating.
-      "Invalid coupon code",
-      "Coupon is no longer valid",
-      "Coupon is no longer valid or has reached its usage limit",
-      "Coupon or account no longer available",
-      "This coupon has expired",
-      "This coupon has no valid free days",
-      "This coupon has reached its usage limit",
-      "This coupon is no longer active",
-      "This coupon is not yet valid",
-      "This coupon type cannot be redeemed here",
-      "You have already redeemed this coupon",
-    ]) {
-      expect(sanitizeUserFacingMessage(message)).toBe(message);
-    }
+  it.each(PRESERVED_MESSAGES)("passes %j through verbatim", (message) => {
+    expect(sanitizeUserFacingMessage(message)).toBe(message);
+    expect(getUserFacingError(new ApiError(message, 400))).toBe(message);
+  });
+
+  it.each([
+    "Invalid password hash for user 123",
+    "Token expired for tenant 9",
+    "Coupon code has expired for tenant 9",
+    "invalid credentials for user 42",
+    "Incorrect PIN for account 7f3a",
+    "Story limit reached for shard 3",
+    "Your subscription has expired: row 9 missing",
+    "password must be longer than or equal to 8 characters; dump follows",
+  ])("rejects %j", (message) => {
+    expect(sanitizeUserFacingMessage(message)).toBe(GENERIC);
   });
 
   it("replaces messages that match nothing in the allowlist", () => {
