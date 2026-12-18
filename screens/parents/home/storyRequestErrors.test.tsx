@@ -7,6 +7,7 @@ import GenerationProgressScreen from "./GenerationProgressScreen";
 type MutateOptions = { onError?: (err: unknown) => void };
 
 let mockFail: (opts: MutateOptions) => void;
+let mockSse: Record<string, unknown>;
 let mockStatusQuery: { data?: unknown; isError: boolean; error: unknown };
 
 jest.mock(
@@ -36,7 +37,7 @@ jest.mock("../../../hooks/tanstack/queryHooks/useStoryJobResult", () => ({
 }));
 jest.mock("../../../hooks/useStoryJobSSE", () => ({
   __esModule: true,
-  default: () => ({ status: "pending", progress: 0, sseFailed: true }),
+  default: () => mockSse,
 }));
 jest.mock("../../../contexts/AuthContext", () => ({
   __esModule: true,
@@ -106,6 +107,7 @@ const press = (label: string) =>
   });
 
 beforeEach(() => {
+  mockSse = { status: "pending", progress: 0, sseFailed: true };
   mockStatusQuery = { data: undefined, isError: false, error: null };
 });
 
@@ -159,5 +161,36 @@ describe("GenerationProgressScreen poll errors", () => {
     expect(texts()).toContain(
       "Something went wrong while creating your story."
     );
+  });
+});
+
+describe("GenerationProgressScreen progress text", () => {
+  const DEFAULT_PROGRESS =
+    "Our AI is busy writing something magical. This can take a little while.";
+
+  it.each([
+    ["live", "Recording narration...", "Recording narration..."],
+    ["live", "Prisma P2002 at worker.ts:12", DEFAULT_PROGRESS],
+    ["polled", "Saving your story...", "Saving your story..."],
+    ["polled", "ECONNREFUSED 10.0.0.4:6379", DEFAULT_PROGRESS],
+  ])("shows %s progress %p as %p", (source, message, shown) => {
+    if (source === "live") {
+      mockSse = {
+        status: "processing",
+        progress: 40,
+        sseFailed: false,
+        progressMessage: message,
+      };
+    } else {
+      mockStatusQuery = {
+        data: { status: "processing", progress: 40, progressMessage: message },
+        isError: false,
+        error: null,
+      };
+    }
+    act(() => {
+      tree = TestRenderer.create(<GenerationProgressScreen />);
+    });
+    expect(texts()).toContain(shown);
   });
 });

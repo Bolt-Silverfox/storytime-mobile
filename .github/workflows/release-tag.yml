@@ -133,41 +133,42 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          # `gh release view` exits non-zero for BOTH "not found" and transient
-          # API/auth failures. Treating the latter as absence would call
-          # `gh release create` against an existing release and fail the job for
-          # the wrong reason, so match the not-found text and let anything else
-          # surface as a real error.
-          if OUT=$(gh release view "v${VERSION}" 2>&1); then
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
             echo "created=false" >> "$GITHUB_OUTPUT"
             echo "Release v${VERSION} already exists — nothing to do."
+            exit 0
+          fi
+          # --verify-tag: without it, gh creates the tag from the default branch
+          # when it is missing, so a tag deleted between the push above and this
+          # step would produce a Release pointing at the wrong commit.
+          if OUT=$(gh release create "v${VERSION}" --title "v${VERSION}" --generate-notes --verify-tag 2>&1); then
+            echo "$OUT"
+            echo "created=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Here-strings and parameter expansion, never `printf ... | grep -q`
           # or `... | head -c`: those consumers exit at the match/limit, printf
           # or tr then takes SIGPIPE, and pipefail turns that into a nonzero
-          # status. Here that would flip a real "not found" into the error
+          # status. Here that would flip a real "already exists" into the error
           # branch, or abort the step under `set -e` before the ::error below
           # ever prints. No pipeline, no race.
-          if ! grep -qi 'release not found' <<< "$OUT"; then
-            # Collapse newlines: this text reaches an ::error annotation, where
-            # a newline would start a new workflow command.
-            SAFE=${OUT//$'\n'/ }
-            SAFE=${SAFE//$'\r'/ }
-            SAFE=${SAFE:0:200}
-            # The runner percent-decodes %0A, %0D and %25 in workflow-command
-            # data, so a literal "%0A" in the text would re-introduce the very
-            # newline the substitutions above just removed. Escape % LAST, after
-            # truncation, or the escape sequences could themselves be cut in half.
-            SAFE=${SAFE//'%'/'%25'}
-            echo "::error::Could not determine whether release v${VERSION} exists: ${SAFE}"
-            exit 1
+          if grep -qiE 'already[ _]exists' <<< "$OUT"; then
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            echo "Release v${VERSION} already exists — nothing to do."
+            exit 0
           fi
-          # --verify-tag: without it, gh creates the tag from the default branch
-          # when it is missing, so a tag deleted between the push above and this
-          # step would produce a Release pointing at the wrong commit.
-          gh release create "v${VERSION}" --title "v${VERSION}" --generate-notes --verify-tag
-          echo "created=true" >> "$GITHUB_OUTPUT"
+          # Collapse newlines: this text reaches an ::error annotation, where
+          # a newline would start a new workflow command.
+          SAFE=${OUT//$'\n'/ }
+          SAFE=${SAFE//$'\r'/ }
+          SAFE=${SAFE:0:200}
+          # The runner percent-decodes %0A, %0D and %25 in workflow-command
+          # data, so a literal "%0A" in the text would re-introduce the very
+          # newline the substitutions above just removed. Escape % LAST, after
+          # truncation, or the escape sequences could themselves be cut in half.
+          SAFE=${SAFE//'%'/'%25'}
+          echo "::error::Could not create release v${VERSION}: ${SAFE}"
+          exit 1
 
       # Gated on "this commit is the released one" plus an explicit check that
       # the comment is absent — not on the release step's output. Those differ
@@ -182,22 +183,16 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          MARKER="Hotfix released as v${VERSION}."
-          # Capture first, then grep. `gh ... | grep -q` is wrong here: grep
-          # exits early on a match, gh takes SIGPIPE, and pipefail then reports
-          # failure for the success case — inverting the condition.
-          # No `|| true`: a failed lookup would leave BODIES empty, the marker
-          # would not match, and the step would post a duplicate reminder —
-          # precisely what this check exists to prevent. Let it fail instead;
-          # the step is idempotent, so a re-run is safe.
-          BODIES=$(gh pr view "$PR" --json comments --jq '.comments[].body')
-          # Here-string, not `printf ... | grep`: the same SIGPIPE/pipefail trap
-          # applies to the replay too. Once BODIES exceeds the 64 KiB pipe buffer
-          # — routine on a PR carrying CodeRabbit reviews — grep exits at the
-          # match, printf dies with SIGPIPE, and pipefail makes the *success*
-          # case read as "marker absent", posting the duplicate this guards.
-          if grep -qF "$MARKER" <<< "$BODIES"; then
-            echo "Backport reminder already present — nothing to do."
-            exit 0
+          BODY="**Hotfix released as v${VERSION}.** Remember to backport this to the active \`dev-v*\` branch."
+          # Here-string, not `printf ... | grep`: once BODIES exceeds the 64 KiB
+          # pipe buffer, grep exits at the match, printf dies with SIGPIPE, and
+          # pipefail makes the *success* case read as "absent".
+          if BODIES=$(gh pr view "$PR" --json comments --jq '.comments[] | select(.author.login == "github-actions" or .author.login == "github-actions[bot]") | .body'); then
+            if grep -qxF "$BODY" <<< "$BODIES"; then
+              echo "Backport reminder already present — nothing to do."
+              exit 0
+            fi
+          else
+            echo "::warning::Could not read PR #${PR} comments; posting the backport reminder anyway."
           fi
-          gh pr comment "$PR" --body "**${MARKER}** Remember to backport this to the active \`dev-v*\` branch."
+          gh pr comment "$PR" --body "$BODY"

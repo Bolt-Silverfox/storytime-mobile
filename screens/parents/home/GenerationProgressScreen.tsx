@@ -22,6 +22,16 @@ type RoutePropTypes = RouteProp<StoryNavigatorParamList, "generationProgress">;
 
 const GENERATION_FAILED = "Something went wrong while creating your story.";
 
+const PROGRESS_COPY = new Set([
+  "Waiting in queue...",
+  "Starting story generation...",
+  "Creating your story with AI...",
+  "Generating cover image...",
+  "Recording narration...",
+  "Saving your story...",
+  "Story generation complete!",
+]);
+
 const clampProgress = (value: number) =>
   Math.max(0, Math.min(100, Math.round(value)));
 
@@ -106,9 +116,13 @@ const GenerationProgressScreen = () => {
   const progress = clampProgress(
     sse.sseFailed ? Math.max(sse.progress, status?.progress ?? 0) : sse.progress
   );
-  const progressMessage = sse.sseFailed
+  const reportedProgress = sse.sseFailed
     ? status?.progressMessage
     : sse.progressMessage;
+  const progressMessage =
+    reportedProgress && PROGRESS_COPY.has(reportedProgress)
+      ? reportedProgress
+      : undefined;
 
   const handleCancel = () => {
     setCancelError(null);
