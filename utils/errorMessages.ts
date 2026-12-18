@@ -10,6 +10,9 @@ import { ApiError } from "../apiFetch";
  * Matching is substring-based and case-insensitive so backend copy can be
  * reworded slightly without silently falling back to generic text.
  */
+const COUPON_MESSAGE =
+  /^(?:coupon is no longer valid(?: or has reached its usage limit)?|coupon or account no longer available|invalid coupon code|you have already redeemed this coupon|this coupon (?:has expired|has no valid free days|has reached its usage limit|is no longer active|is not yet valid|type cannot be redeemed here))\.?$/i;
+
 const USER_FACING_PATTERNS: RegExp[] = [
   // Sign-in / sign-up
   /email not verified/i,
@@ -52,7 +55,7 @@ const USER_FACING_PATTERNS: RegExp[] = [
   // storytime_be/src/coupon/coupon.service.ts and is short and stable, so
   // matching it exactly removes the whole class of problem. Fails closed: if
   // the backend rewords one, the user gets generic copy rather than a leak.
-  /^(?:coupon is no longer valid(?: or has reached its usage limit)?|coupon or account no longer available|invalid coupon code|you have already redeemed this coupon|this coupon (?:has expired|has no valid free days|has reached its usage limit|is no longer active|is not yet valid|type cannot be redeemed here))\.?$/i,
+  COUPON_MESSAGE,
 ];
 
 /**
@@ -119,6 +122,8 @@ const STATUS_COPY: { test: (status: number) => boolean; copy: string }[] = [
 ];
 
 const GENERIC = "Something went wrong. Please try again.";
+const TRANSIENT_AUTH =
+  "We couldn't confirm you're signed in. Please try again.";
 const OFFLINE =
   "You appear to be offline. Check your connection and try again.";
 
@@ -193,12 +198,6 @@ const OFFLINE_PATTERN =
  * description of the device's transport, so none should be read as a verdict
  * on the user's connection — which is what `/timeout/` matching a 504's
  * "Gateway Timeout" body amounted to.
- *
- * The cost of the exclusion: losing connectivity during a token refresh yields
- * the `transientAuth` 401 and therefore 401 copy ("Try signing in again")
- * rather than offline copy. That is pre-existing — the fixed message never
- * matched the pattern either — but it is the one case where an `ApiError`
- * really does stand in for a transport failure.
  */
 const isOfflineError = (err: unknown): boolean => {
   if (err instanceof ApiError) return false;
@@ -218,6 +217,7 @@ export const getUserFacingError = (err: unknown): string => {
   if (isOfflineError(err)) return OFFLINE;
 
   if (err instanceof ApiError) {
+    if (err.transientAuth) return TRANSIENT_AUTH;
     const serverMessage = err.message?.trim();
     if (serverMessage && isSafeToShow(serverMessage)) {
       return serverMessage;
@@ -263,6 +263,16 @@ export const sanitizeUserFacingMessage = (
   }
   if (isSafeToShow(trimmed)) return trimmed;
   return fallback;
+};
+
+export const sanitizeCouponMessage = (
+  message: unknown,
+  fallback: string
+): string => {
+  const trimmed = typeof message === "string" ? message.trim() : undefined;
+  if (!trimmed) return fallback;
+  if (OFFLINE_PATTERN.test(trimmed)) return OFFLINE;
+  return COUPON_MESSAGE.test(trimmed) ? trimmed : fallback;
 };
 
 export default getUserFacingError;

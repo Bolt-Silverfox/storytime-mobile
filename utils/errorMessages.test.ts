@@ -13,7 +13,11 @@ jest.mock("expo-secure-store", () => ({
 }));
 
 import { ApiError } from "../apiFetch";
-import { getUserFacingError, sanitizeUserFacingMessage } from "./errorMessages";
+import {
+  getUserFacingError,
+  sanitizeCouponMessage,
+  sanitizeUserFacingMessage,
+} from "./errorMessages";
 
 const GENERIC = "Something went wrong. Please try again.";
 const OFFLINE =
@@ -261,5 +265,60 @@ describe("getUserFacingError", () => {
     expect(
       getUserFacingError(new ApiError("Network request failed", 500))
     ).toBe("Something went wrong on our end. Please try again shortly.");
+  });
+
+  it("tells the user to retry, not to sign in again, when a token refresh failed transiently", () => {
+    const err = new ApiError(
+      "Authentication temporary failure, try again",
+      401
+    );
+    err.transientAuth = true;
+    expect(getUserFacingError(err)).toBe(
+      "We couldn't confirm you're signed in. Please try again."
+    );
+  });
+});
+
+describe("sanitizeCouponMessage", () => {
+  const FALLBACK = "That coupon couldn't be applied.";
+
+  it("passes through the backend's coupon messages verbatim", () => {
+    for (const message of [
+      "Invalid coupon code",
+      "Coupon is no longer valid",
+      "Coupon is no longer valid or has reached its usage limit",
+      "Coupon or account no longer available",
+      "This coupon has expired",
+      "This coupon has no valid free days",
+      "This coupon has reached its usage limit",
+      "This coupon is no longer active",
+      "This coupon is not yet valid",
+      "This coupon type cannot be redeemed here",
+      "You have already redeemed this coupon",
+    ]) {
+      expect(sanitizeCouponMessage(message, FALLBACK)).toBe(message);
+    }
+  });
+
+  it("rejects text that only matches a general pattern such as an expired code", () => {
+    for (const message of [
+      "Coupon code has expired for tenant 9",
+      "The verification code has expired",
+      "Invalid email or password",
+      "coupon cache has expired for tenant 9, refetching from origin",
+    ]) {
+      expect(sanitizeCouponMessage(message, FALLBACK)).toBe(FALLBACK);
+    }
+  });
+
+  it("reports offline errors as offline", () => {
+    expect(sanitizeCouponMessage("Network request failed", FALLBACK)).toBe(
+      OFFLINE
+    );
+  });
+
+  it("falls back for empty or non-string values", () => {
+    expect(sanitizeCouponMessage(undefined, FALLBACK)).toBe(FALLBACK);
+    expect(sanitizeCouponMessage({ code: 1 }, FALLBACK)).toBe(FALLBACK);
   });
 });
