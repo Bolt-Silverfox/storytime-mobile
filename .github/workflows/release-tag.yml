@@ -87,8 +87,15 @@ jobs:
           # refs/tags/X yields the tag object SHA, which never equals
           # GITHUB_SHA, so every correctly tagged release would be reported as
           # untagged. Lightweight tags have no peeled ref, hence the fallback.
-          PEELED=$(git ls-remote --tags origin "refs/tags/${TAG}^{}" | awk 'NR==1{print $1}')
-          PLAIN=$(git ls-remote --tags origin "refs/tags/${TAG}" | awk 'NR==1{print $1}')
+          if ! PEELED_REFS=$(git ls-remote --tags origin "refs/tags/${TAG}^{}") ||
+             ! PLAIN_REFS=$(git ls-remote --tags origin "refs/tags/${TAG}"); then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "conflict=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Could not read remote tag ${TAG}; continuing to the tag step, which refuses a tag at another commit."
+            exit 0
+          fi
+          PEELED=$(awk 'NR==1{print $1}' <<< "$PEELED_REFS")
+          PLAIN=$(awk 'NR==1{print $1}' <<< "$PLAIN_REFS")
           REMOTE="${PEELED:-$PLAIN}"
           if [ -z "$REMOTE" ]; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
@@ -116,11 +123,31 @@ jobs:
 
       - name: Create git tag
         if: steps.check_tag.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            LOCAL=$(git rev-parse "${TAG}^{commit}")
+            if [ "$LOCAL" = "$GITHUB_SHA" ]; then
+              echo "${TAG} already points at ${GITHUB_SHA} — tag is correct."
+              exit 0
+            fi
+            echo "::error::${TAG} already exists at ${LOCAL:0:8}, but this merge is ${GITHUB_SHA:0:8}. Bump the version (package.json and app.json together) and merge again."
+            exit 1
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "v${{ steps.version.outputs.version }}" -m "Release v${{ steps.version.outputs.version }}"
-          git push origin "v${{ steps.version.outputs.version }}"
+          git tag -a "$TAG" -m "Release ${TAG}"
+          if ! OUT=$(git push origin "$TAG" 2>&1); then
+            SAFE=${OUT//$'\n'/ }
+            SAFE=${SAFE//$'\r'/ }
+            SAFE=${SAFE:0:200}
+            SAFE=${SAFE//'%'/'%25'}
+            echo "::error::Could not push ${TAG}: ${SAFE}"
+            exit 1
+          fi
 
       # Gated on conflict, not on exists: tag push and release creation are two
       # operations, so if the push succeeds and this fails, a re-run must still
