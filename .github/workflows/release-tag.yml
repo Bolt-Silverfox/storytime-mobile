@@ -197,8 +197,8 @@ jobs:
           echo "::error::Could not create release v${VERSION}: ${SAFE}"
           exit 1
 
-      # Gated on "this commit is the released one" plus an explicit check that
-      # the comment is absent — not on the release step's output. Those differ
+      # Gated on "this commit is the released one" plus the Release's own record
+      # of the reminder — not on the release step's output. Those differ
       # when EITHER step fails: if `gh pr comment` fails after the release is
       # created, a re-run has created=false while the comment is still missing,
       # and gating on the output would skip the reminder permanently.
@@ -211,15 +211,11 @@ jobs:
         run: |
           set -euo pipefail
           BODY="**Hotfix released as v${VERSION}.** Remember to backport this to the active \`dev-v*\` branch."
-          # Here-string, not `printf ... | grep`: once BODIES exceeds the 64 KiB
-          # pipe buffer, grep exits at the match, printf dies with SIGPIPE, and
-          # pipefail makes the *success* case read as "absent".
-          if BODIES=$(gh pr view "$PR" --json comments --jq '.comments[] | select(.author.login == "github-actions" or .author.login == "github-actions[bot]") | .body'); then
-            if grep -qxF "$BODY" <<< "$BODIES"; then
-              echo "Backport reminder already present — nothing to do."
-              exit 0
-            fi
-          else
-            echo "::warning::Could not read PR #${PR} comments; posting the backport reminder anyway."
+          MARKER="<!-- backport-reminder-posted -->"
+          NOTES=$(gh release view "v${VERSION}" --json body --jq '.body')
+          if grep -qxF "$MARKER" <<< "$NOTES"; then
+            echo "Backport reminder already posted — nothing to do."
+            exit 0
           fi
           gh pr comment "$PR" --body "$BODY"
+          gh release edit "v${VERSION}" --notes-file - <<< "${NOTES}"$'\n\n'"${MARKER}"
