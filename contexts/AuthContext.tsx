@@ -35,6 +35,7 @@ import {
   setGuestSessionRefreshCallback,
   refreshTokensWithLock,
   RefreshResult,
+  ApiError,
 } from "../apiFetch";
 import {
   BASE_URL,
@@ -789,9 +790,15 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     onSuccess();
   };
 
-  const processOAuthResponse = async (response: Record<string, unknown>) => {
+  const processOAuthResponse = async (
+    response: Record<string, unknown>,
+    status: number
+  ) => {
     if (!response.success) {
-      throw new Error((response.message as string) || "Authentication failed");
+      throw new ApiError(
+        (response.message as string) || "Authentication failed",
+        status
+      );
     }
     const authData = (response.data as Record<string, unknown>) ?? response;
     if (!authData.jwt || !authData.refreshToken || !authData.user) {
@@ -851,7 +858,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         );
         return;
       }
-      await processOAuthResponse(response);
+      await processOAuthResponse(response, request.status);
     } catch (error) {
       Alert.alert(getUserFacingError(error));
     } finally {
@@ -928,7 +935,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         );
         return;
       }
-      await processOAuthResponse(response);
+      await processOAuthResponse(response, request.status);
     } catch (error) {
       Alert.alert(getUserFacingError(error));
     } finally {
