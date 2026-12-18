@@ -1,4 +1,5 @@
 import TestRenderer, { act } from "react-test-renderer";
+import { ApiError } from "../../../apiFetch";
 import { Text, TextInput, TouchableOpacity } from "react-native";
 import RedeemCouponScreen from "./RedeemCouponScreen";
 import { ERROR_MESSAGES } from "../../../constants/ui";
@@ -103,4 +104,32 @@ it("shows the backend's coupon message verbatim", () => {
   mockValidate = (opts) => opts.onError?.(new Error("This coupon has expired"));
   press("Check Code");
   expect(shownText()).toContain("This coupon has expired");
+});
+
+const OFFLINE =
+  "You appear to be offline. Check your connection and try again.";
+const httpError = () => new ApiError("Network request failed", 500);
+
+it("does not call a failed validation offline when the server answered", () => {
+  mockValidate = (opts) => opts.onError?.(httpError());
+  press("Check Code");
+  expect(shownText()).not.toContain(OFFLINE);
+  expect(shownText()).toContain(ERROR_MESSAGES.coupon.applyFailed);
+});
+
+it("does not call a failed redemption offline when the server answered", () => {
+  mockValidate = (opts) =>
+    opts.onSuccess?.({ valid: true, freeDays: 7, message: "Valid coupon" });
+  mockRedeem = (opts) => opts.onError?.(httpError());
+  press("Check Code");
+  press("Redeem");
+  expect(shownText()).not.toContain(OFFLINE);
+  expect(shownText()).toContain(ERROR_MESSAGES.coupon.applyFailed);
+});
+
+it("says offline when the request never reached the server", () => {
+  mockValidate = (opts) =>
+    opts.onError?.(new TypeError("Network request failed"));
+  press("Check Code");
+  expect(shownText()).toContain(OFFLINE);
 });

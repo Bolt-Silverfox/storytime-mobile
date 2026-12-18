@@ -46,7 +46,7 @@ const RedeemCouponScreen = () => {
         setValidationResult({
           valid: false,
           message: sanitizeCouponMessage(
-            err.message,
+            err,
             ERROR_MESSAGES.coupon.applyFailed
           ),
         }),
@@ -65,7 +65,7 @@ const RedeemCouponScreen = () => {
         setValidationResult({
           valid: false,
           message: sanitizeCouponMessage(
-            err.message,
+            err,
             ERROR_MESSAGES.coupon.applyFailed
           ),
         }),

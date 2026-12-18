@@ -93,10 +93,7 @@ const UnsubscribedUserComponent = () => {
       },
       onError: (err) => {
         setCouponMessage({
-          text: sanitizeCouponMessage(
-            err.message,
-            ERROR_MESSAGES.coupon.applyFailed
-          ),
+          text: sanitizeCouponMessage(err, ERROR_MESSAGES.coupon.applyFailed),
           valid: false,
         });
       },
@@ -113,10 +110,7 @@ const UnsubscribedUserComponent = () => {
       },
       onError: (err) => {
         setCouponMessage({
-          text: sanitizeCouponMessage(
-            err.message,
-            ERROR_MESSAGES.coupon.applyFailed
-          ),
+          text: sanitizeCouponMessage(err, ERROR_MESSAGES.coupon.applyFailed),
           valid: false,
         });
       },

@@ -279,12 +279,16 @@ export const sanitizeUserFacingMessage = (
 };
 
 export const sanitizeCouponMessage = (
-  message: unknown,
+  thrown: unknown,
   fallback: string
 ): string => {
+  const apiError = findApiError(thrown);
+  const source = apiError ?? thrown;
+  const message =
+    source instanceof Error ? source.message : (source as unknown);
   const trimmed = typeof message === "string" ? message.trim() : undefined;
   if (!trimmed) return fallback;
-  if (OFFLINE_PATTERN.test(trimmed)) return OFFLINE;
+  if (!apiError && OFFLINE_PATTERN.test(trimmed)) return OFFLINE;
   return COUPON_MESSAGE.test(trimmed) ? trimmed : fallback;
 };
 

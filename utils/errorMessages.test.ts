@@ -363,6 +363,38 @@ describe("sanitizeCouponMessage", () => {
     );
   });
 
+  it("never reports an HTTP error as offline, even when its body reads like one", () => {
+    expect(
+      sanitizeCouponMessage(
+        new ApiError("Network request failed", 500),
+        FALLBACK
+      )
+    ).toBe(FALLBACK);
+    expect(
+      sanitizeCouponMessage(
+        new Error("wrapped", {
+          cause: new ApiError("Network request failed", 500),
+        }),
+        FALLBACK
+      )
+    ).toBe(FALLBACK);
+  });
+
+  it("keeps the coupon message of an HTTP error", () => {
+    expect(
+      sanitizeCouponMessage(
+        new ApiError("This coupon has expired", 400),
+        FALLBACK
+      )
+    ).toBe("This coupon has expired");
+  });
+
+  it("reports a transport failure thrown by fetch as offline", () => {
+    expect(
+      sanitizeCouponMessage(new TypeError("Network request failed"), FALLBACK)
+    ).toBe(OFFLINE);
+  });
+
   it("falls back for empty or non-string values", () => {
     expect(sanitizeCouponMessage(undefined, FALLBACK)).toBe(FALLBACK);
     expect(sanitizeCouponMessage({ code: 1 }, FALLBACK)).toBe(FALLBACK);
