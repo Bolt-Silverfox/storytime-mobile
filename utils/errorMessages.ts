@@ -221,10 +221,13 @@ const findApiError = (err: unknown): ApiError | undefined => {
   return undefined;
 };
 
+export class UserFacingError extends Error {}
+
 export const getUserFacingError = (
   thrown: unknown,
   fallback: string = GENERIC
 ): string => {
+  if (thrown instanceof UserFacingError) return thrown.message;
   const err = findApiError(thrown) ?? thrown;
   if (isOfflineError(err)) return OFFLINE;
 

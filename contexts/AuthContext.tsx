@@ -46,6 +46,7 @@ import {
 import {
   getUserFacingError,
   sanitizeUserFacingMessage,
+  UserFacingError,
 } from "../utils/errorMessages";
 import * as Application from "expo-application";
 import {
@@ -823,24 +824,26 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       setIsLoading(true);
       const googlePlayService = await GoogleSignin.hasPlayServices();
       if (!googlePlayService)
-        throw new Error(
+        throw new UserFacingError(
           "You don't have google play services enabled, enable it and try again."
         );
       let googleResponse;
       try {
         googleResponse = await GoogleSignin.signIn();
       } catch (_) {
-        throw new Error("Authentication unsuccessful, try again", { cause: _ });
+        throw new UserFacingError("Authentication unsuccessful, try again", {
+          cause: _,
+        });
       }
       // google-signin v13+ returns a discriminated union instead of throwing
       // on cancel, so the non-success case has to be handled explicitly --
       // previously a cancel threw and was caught above.
       if (!isSuccessResponse(googleResponse)) {
-        throw new Error("Authentication unsuccessful, try again");
+        throw new UserFacingError("Authentication unsuccessful, try again");
       }
       const { idToken } = googleResponse.data;
       if (!idToken) {
-        throw new Error("No identity token returned");
+        throw new UserFacingError("No identity token returned");
       }
       const request = await fetch(`${BASE_URL}/auth/google`, {
         headers: publicHeaders,
@@ -887,7 +890,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
           firstName = appleAuthRequestResponse.fullName?.givenName;
           lastName = appleAuthRequestResponse.fullName?.familyName;
         } else {
-          throw new Error("Apple Auth Failed");
+          throw new UserFacingError("Apple Auth Failed");
         }
       } else {
         // Android
@@ -911,7 +914,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
 
       if (!idToken) {
-        throw new Error("No identity token returned");
+        throw new UserFacingError("No identity token returned");
       }
 
       const request = await fetch(`${BASE_URL}/auth/apple`, {

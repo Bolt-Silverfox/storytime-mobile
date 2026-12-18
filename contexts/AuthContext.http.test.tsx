@@ -1,5 +1,6 @@
 import { Alert, Text } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
+import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import useAuth, { AuthProvider } from "./AuthContext";
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
@@ -21,10 +22,17 @@ jest.mock("@react-native-google-signin/google-signin", () => ({
     hasPlayServices: jest.fn().mockResolvedValue(true),
     signIn: jest.fn().mockResolvedValue({ data: { idToken: "id-token" } }),
   },
-  isSuccessResponse: () => true,
+  isSuccessResponse: (response: { type?: string }) =>
+    response.type !== "cancelled",
 }));
 jest.mock("@invertase/react-native-apple-authentication", () => ({
-  appleAuth: {},
+  appleAuth: {
+    performRequest: jest.fn().mockResolvedValue({ user: "apple-user" }),
+    getCredentialStateForUser: jest.fn().mockResolvedValue(0),
+    State: { AUTHORIZED: 1 },
+    Operation: { LOGIN: 1 },
+    Scope: { EMAIL: 0, FULL_NAME: 1 },
+  },
   appleAuthAndroid: {},
 }));
 jest.mock("../utils/secureTokenStorage", () => ({
@@ -166,5 +174,62 @@ describe.each(Object.keys(flows))("%s over real HTTP", (flow) => {
   it("reports a rejected fetch as offline", async () => {
     failAt(path, () => Promise.reject(new TypeError("Network request failed")));
     expect(await shown(flow)).toBe(OFFLINE);
+  });
+});
+
+describe("sign-in messages the app writes itself", () => {
+  const google = GoogleSignin as unknown as Record<string, jest.Mock>;
+  const alerted = async (run: () => unknown) => {
+    await act(async () => {
+      await run();
+    });
+    return alertSpy.mock.calls.at(-1)?.[0];
+  };
+
+  it.each([
+    [
+      "Google Play services are missing",
+      () => google.hasPlayServices.mockResolvedValueOnce(false),
+      "You don't have google play services enabled, enable it and try again.",
+    ],
+    [
+      "the Google SDK throws",
+      () =>
+        google.signIn.mockRejectedValueOnce(new Error("DEVELOPER_ERROR 10")),
+      "Authentication unsuccessful, try again",
+    ],
+    [
+      "the Google sign-in is cancelled",
+      () => google.signIn.mockResolvedValueOnce({ type: "cancelled" }),
+      "Authentication unsuccessful, try again",
+    ],
+    [
+      "Google returns no identity token",
+      () => google.signIn.mockResolvedValueOnce({ data: { idToken: null } }),
+      "No identity token returned",
+    ],
+  ])("shows its own copy when %s", async (_label, arrange, copy) => {
+    arrange();
+    expect(await alerted(() => ctx.handleGoogleAuth())).toBe(copy);
+  });
+
+  it("shows its own copy when Apple does not authorise", async () => {
+    expect(await alerted(() => ctx.handleAppleAuth())).toBe(
+      "Apple Auth Failed"
+    );
+  });
+
+  it("still hides a server diagnostic from the OAuth response", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: false,
+        message: "Prisma P2002 at oauth.service.ts:88",
+      }),
+    });
+    expect(await alerted(() => ctx.handleGoogleAuth())).toBe(
+      "Something went wrong. Please try again."
+    );
   });
 });
