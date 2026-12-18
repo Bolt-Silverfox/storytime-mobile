@@ -95,7 +95,7 @@ const looksUserFacing = (message: string): boolean =>
  * the guard says "and this particular string is safe to show".
  */
 const isSafeToShow = (message: string): boolean =>
-  USER_FACING_PATTERNS.some((p) => p.test(message)) && looksUserFacing(message);
+  looksUserFacing(message) && USER_FACING_PATTERNS.some((p) => p.test(message));
 
 /** Copy shown when we will not pass the server's own wording through. */
 const STATUS_COPY: { test: (status: number) => boolean; copy: string }[] = [
@@ -213,7 +213,20 @@ const isOfflineError = (err: unknown): boolean => {
  * message is still available on the error for logging and Sentry — this only
  * governs what a user reads.
  */
-export const getUserFacingError = (err: unknown): string => {
+const MAX_CAUSE_DEPTH = 5;
+
+const findApiError = (err: unknown): ApiError | undefined => {
+  let current = err;
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH; depth++) {
+    if (current instanceof ApiError) return current;
+    if (!(current instanceof Error)) return undefined;
+    current = current.cause;
+  }
+  return undefined;
+};
+
+export const getUserFacingError = (thrown: unknown): string => {
+  const err = findApiError(thrown) ?? thrown;
   if (isOfflineError(err)) return OFFLINE;
 
   if (err instanceof ApiError) {

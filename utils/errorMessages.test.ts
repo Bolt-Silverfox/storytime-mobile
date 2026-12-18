@@ -279,6 +279,52 @@ describe("getUserFacingError", () => {
   });
 });
 
+describe("getUserFacingError with a wrapped ApiError", () => {
+  const wrap = (err: unknown) => new Error("wrapped", { cause: err });
+
+  it("uses the status copy of an ApiError found in `cause`", () => {
+    expect(getUserFacingError(wrap(new ApiError("Throttled", 429)))).toBe(
+      "Too many requests. Please wait a moment and try again."
+    );
+    expect(getUserFacingError(wrap(new ApiError("Missing row", 404)))).toBe(
+      "We couldn't find that. It may have been removed."
+    );
+  });
+
+  it("uses transient-auth copy for a wrapped transient 401", () => {
+    const err = new ApiError(
+      "Authentication temporary failure, try again",
+      401
+    );
+    err.transientAuth = true;
+    expect(getUserFacingError(wrap(err))).toBe(
+      "We couldn't confirm you're signed in. Please try again."
+    );
+  });
+
+  it("finds an ApiError more than one level down", () => {
+    expect(getUserFacingError(wrap(wrap(new ApiError("Throttled", 429))))).toBe(
+      "Too many requests. Please wait a moment and try again."
+    );
+  });
+
+  it("does not loop on a cyclic cause chain", () => {
+    const a = new Error("a");
+    const b = new Error("b", { cause: a });
+    (a as Error & { cause?: unknown }).cause = b;
+    expect(getUserFacingError(a)).toBe(GENERIC);
+  });
+});
+
+describe("message length guard", () => {
+  it("rejects a huge message without scanning it quadratically", () => {
+    const huge = "subscription ".repeat(8000);
+    const start = Date.now();
+    expect(sanitizeUserFacingMessage(huge)).toBe(GENERIC);
+    expect(Date.now() - start).toBeLessThan(100);
+  });
+});
+
 describe("sanitizeCouponMessage", () => {
   const FALLBACK = "That coupon couldn't be applied.";
 
