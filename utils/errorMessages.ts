@@ -162,9 +162,9 @@ const APPLICATION_COPY = new Set([
  * is nothing but the word "timeout" — a socket timeout, never something a
  * human wrote for a parent.
  *
- * It is only ever tested against a thrown `Error` that is not an `ApiError`
- * (`isOfflineError`), never against a bare string: a string has lost the
- * error class that says whether a request got a response. It is checked
+ * It is only tested against a fetch rejection found in the cause chain: an
+ * `Error` subclass such as `TypeError` or expo's `FetchError`, never a plain
+ * `Error`, an `ApiError` or a bare string, which can all carry server text. It is checked
  * before `INTERNAL_MARKERS` and the allowlist, so it has to stay narrow and
  * phrase-shaped. Deliberately NOT here:
  * - a bare /network error/ — apiFetch's copy for an unmapped status is
@@ -187,17 +187,6 @@ const OFFLINE_PATTERN =
   /fetch failed|network request (?:failed|timed out)|connection appears to be offline|network connection was lost|unable to resolve host|no address associated with hostname|specified hostname could not be found|could not connect to the server|the request timed out|(?:connect|read|socket|handshake) timed out|network is unreachable|no internet connection|^timeout$/i;
 
 /**
- * An `ApiError` is raised only after `apiFetch` has an HTTP response in hand
- * (or, in two cases, as fixed client-side copy: "Session expired" and the
- * `transientAuth` "Authentication temporary failure, try again"), so it is
- * never a verdict on the user's connection, whatever its body says.
- */
-const isOfflineError = (err: unknown): boolean =>
-  err instanceof Error &&
-  !(err instanceof ApiError) &&
-  OFFLINE_PATTERN.test(err.message);
-
-/**
  * Converts any thrown value into copy safe to render in the UI.
  *
  * Server messages are only surfaced when they are in `USER_FACING_MESSAGES`;
@@ -206,6 +195,21 @@ const isOfflineError = (err: unknown): boolean =>
  * governs what a user reads.
  */
 const MAX_CAUSE_DEPTH = 5;
+
+const isTransportError = (err: Error): boolean =>
+  Object.getPrototypeOf(err) !== Error.prototype &&
+  OFFLINE_PATTERN.test(err.message);
+
+const isOfflineError = (err: unknown): boolean => {
+  let current = err;
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH; depth++) {
+    if (!(current instanceof Error) || current instanceof ApiError)
+      return false;
+    if (isTransportError(current)) return true;
+    current = current.cause;
+  }
+  return false;
+};
 
 const findApiError = (err: unknown): ApiError | undefined => {
   let current = err;

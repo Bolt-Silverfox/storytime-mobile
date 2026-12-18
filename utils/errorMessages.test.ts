@@ -20,6 +20,12 @@ import {
 } from "./errorMessages";
 
 const GENERIC = "Something went wrong. Please try again.";
+class FetchError extends Error {
+  constructor(message: string) {
+    super(`fetch failed: ${message}`);
+  }
+}
+
 const OFFLINE =
   "You appear to be offline. Check your connection and try again.";
 
@@ -199,7 +205,7 @@ describe("sanitizeUserFacingMessage", () => {
       "timeout",
     ]) {
       expect(sanitizeUserFacingMessage(transport, "nope")).toBe("nope");
-      expect(getUserFacingError(new Error(transport))).toBe(OFFLINE);
+      expect(getUserFacingError(new TypeError(transport))).toBe(OFFLINE);
     }
   });
 
@@ -304,9 +310,7 @@ describe("getUserFacingError", () => {
     // FetchError ("fetch failed: ..."), XHR paths with RN's own TypeError.
     expect(
       getUserFacingError(
-        new Error(
-          "fetch failed: The Internet connection appears to be offline."
-        )
+        new FetchError("The Internet connection appears to be offline.")
       )
     ).toBe(OFFLINE);
     expect(getUserFacingError(new TypeError("Network request failed"))).toBe(
@@ -338,6 +342,54 @@ describe("getUserFacingError", () => {
     expect(getUserFacingError(err)).toBe(
       "We couldn't confirm you're signed in. Please try again."
     );
+  });
+});
+
+describe("offline classification", () => {
+  const cyclic = new Error("Network request failed");
+  cyclic.cause = cyclic;
+  const wrap = (cause: unknown) =>
+    new Error(cause instanceof Error ? cause.message : String(cause), {
+      cause,
+    });
+
+  it.each([
+    [
+      "a TypeError from fetch",
+      new TypeError("Network request failed"),
+      OFFLINE,
+    ],
+    [
+      "an expo FetchError",
+      new FetchError("The Internet connection appears to be offline."),
+      OFFLINE,
+    ],
+    [
+      "a transport error wrapped in a cause",
+      wrap(new TypeError("Network request failed")),
+      OFFLINE,
+    ],
+    [
+      "a transport error two causes down",
+      wrap(wrap(new FetchError("The network connection was lost."))),
+      OFFLINE,
+    ],
+    ["a plain Error", new Error("Network request failed"), "fallback"],
+    [
+      "a plain Error wrapping a plain Error",
+      wrap(new Error("fetch failed: Unable to resolve host")),
+      "fallback",
+    ],
+    ["an ApiError", new ApiError("Network request failed", 200), GENERIC],
+    ["a cyclic cause chain", cyclic, "fallback"],
+  ])("classifies %s", (_label, thrown, copy) => {
+    expect(getUserFacingError(thrown, "fallback")).toBe(copy);
+  });
+
+  it("does not report a plain Error as offline in the coupon path", () => {
+    expect(
+      sanitizeCouponMessage(new Error("Network request failed"), "fallback")
+    ).toBe("fallback");
   });
 });
 
