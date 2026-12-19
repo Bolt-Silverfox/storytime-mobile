@@ -8,6 +8,7 @@ type ModalProps = {
   onSendFeedback: () => void;
   onCancel: () => void;
   onDismiss: () => void;
+  onShown: () => void;
 };
 
 let mockModalProps: ModalProps;
@@ -184,8 +185,9 @@ it("keeps the prompt while the reader stays on the story screen", async () => {
   expect(goToStory).toHaveBeenCalledTimes(1);
 });
 
-it("lets a withdrawn prompt's next request start a fresh flow", async () => {
+it("goes straight to the story after a prompt that was shown is withdrawn", async () => {
   await startReading(jest.fn());
+  act(() => mockModalProps.onShown());
   navigateTo("home-1");
   const next = jest.fn();
   await startReading(next);
@@ -240,4 +242,90 @@ describe("records nothing when the reader is no longer on the story screen", () 
     expect(navigationRef.navigate).not.toHaveBeenCalled();
     expect(mockModalProps.visible).toBe(false);
   });
+});
+
+const deferFinishedCount = () => {
+  let release!: (count: number) => void;
+  mockFinishedCount = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  return (count: number) => release(count);
+};
+
+const startReadingWhileLeaving = async (
+  goToStory: () => void,
+  finishedCount: number
+) => {
+  const release = deferFinishedCount();
+  let shown = false;
+  const pending = ctx.maybePromptRateUs(goToStory).then((result) => {
+    shown = result;
+  });
+  mockRouteKey = "home-1";
+  await act(async () => {
+    release(finishedCount);
+    await pending;
+  });
+  if (!shown) goToStory();
+};
+
+describe("when the reader leaves before eligibility resolves", () => {
+  it("does not open the story or the prompt", async () => {
+    const goToStory = jest.fn();
+    await startReadingWhileLeaving(goToStory, 1);
+    expect(goToStory).not.toHaveBeenCalled();
+    expect(mockModalProps.visible).toBe(false);
+  });
+
+  it("does not open the story when the reader was not eligible either", async () => {
+    const goToStory = jest.fn();
+    await startReadingWhileLeaving(goToStory, 0);
+    expect(goToStory).not.toHaveBeenCalled();
+  });
+
+  it("keeps the session's prompt for the next Start Reading", async () => {
+    await startReadingWhileLeaving(jest.fn(), 1);
+    mockRouteKey = "storyDetails-2";
+    mockFinishedCount = () => Promise.resolve(1);
+    const next = jest.fn();
+    await startReading(next);
+    expect(mockModalProps.visible).toBe(true);
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+it("offers the prompt again after one withdrawn before it was shown", async () => {
+  await startReading(jest.fn());
+  navigateTo("home-1");
+  mockRouteKey = "storyDetails-2";
+  const next = jest.fn();
+  await startReading(next);
+  expect(mockModalProps.visible).toBe(true);
+  expect(next).not.toHaveBeenCalled();
+});
+
+it("never runs a withdrawn request's story, even back on its screen", async () => {
+  const goToStory = jest.fn();
+  await startReading(goToStory);
+  navigateTo("home-1");
+  navigateTo("storyDetails-1");
+  act(() => mockModalProps.onCancel());
+  expect(goToStory).not.toHaveBeenCalled();
+});
+
+it("offers a re-armed prompt again when it is withdrawn before being shown", async () => {
+  await startReading(jest.fn());
+  act(() => mockModalProps.onShown());
+  act(() => mockModalProps.onRate());
+  const [, { onError }] = mockMarkAppRated.mock.calls[0];
+  act(() => onError());
+  await startReading(jest.fn());
+  expect(mockModalProps.visible).toBe(true);
+  navigateTo("home-1");
+  mockRouteKey = "storyDetails-2";
+  const next = jest.fn();
+  await startReading(next);
+  expect(mockModalProps.visible).toBe(true);
+  expect(next).not.toHaveBeenCalled();
 });
