@@ -28,7 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,26 +195,3 @@ jobs:
           SAFE=${SAFE//'%'/'%25'}
           echo "::error::Could not create release v${VERSION}: ${SAFE}"
           exit 1
-
-      # Gated on "this commit is the released one" plus the Release's own record
-      # of the reminder — not on the release step's output. Those differ
-      # when EITHER step fails: if `gh pr comment` fails after the release is
-      # created, a re-run has created=false while the comment is still missing,
-      # and gating on the output would skip the reminder permanently.
-      - name: Comment backport reminder for hotfixes
-        if: steps.check_tag.outputs.conflict == 'false' && startsWith(github.event.pull_request.head.ref, 'hotfix/')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          BODY="**Hotfix released as v${VERSION}.** Remember to backport this to the active \`dev-v*\` branch."
-          MARKER="<!-- backport-reminder-posted -->"
-          NOTES=$(gh release view "v${VERSION}" --json body --jq '.body')
-          if grep -qxF "$MARKER" <<< "$NOTES"; then
-            echo "Backport reminder already posted — nothing to do."
-            exit 0
-          fi
-          gh pr comment "$PR" --body "$BODY"
-          gh release edit "v${VERSION}" --notes-file - <<< "${NOTES}"$'\n\n'"${MARKER}"
