@@ -1,14 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { getErrorMessage, uploadUserAvatar } from "../../../utils/utils";
+import { uploadUserAvatar } from "../../../utils/utils";
 import useAuth from "../../../contexts/AuthContext";
 import { Alert } from "react-native";
+import {
+  getUserFacingError,
+  UserFacingError,
+} from "../../../utils/errorMessages";
 
 const useUploadCustomAvatar = ({ onSuccess }: { onSuccess: () => void }) => {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   return useMutation({
     mutationFn: async (imageUri: string) => {
-      if (!user?.id) throw new Error("Not authenticated");
+      if (!user?.id) throw new UserFacingError("Not authenticated");
       return uploadUserAvatar(imageUri, user.id);
     },
     onSuccess: () => {
@@ -19,7 +23,7 @@ const useUploadCustomAvatar = ({ onSuccess }: { onSuccess: () => void }) => {
       onSuccess();
     },
     onError: (err) => {
-      Alert.alert("Failed to upload avatar", getErrorMessage(err));
+      Alert.alert("Failed to upload avatar", getUserFacingError(err));
     },
   });
 };

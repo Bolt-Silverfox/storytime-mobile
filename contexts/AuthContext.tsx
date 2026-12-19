@@ -35,6 +35,7 @@ import {
   setGuestSessionRefreshCallback,
   refreshTokensWithLock,
   RefreshResult,
+  ApiError,
 } from "../apiFetch";
 import {
   BASE_URL,
@@ -42,6 +43,11 @@ import {
   IOS_CLIENT_ID,
   WEB_CLIENT_ID,
 } from "../constants";
+import {
+  getUserFacingError,
+  sanitizeUserFacingMessage,
+  UserFacingError,
+} from "../utils/errorMessages";
 import * as Application from "expo-application";
 import {
   GoogleSignin,
@@ -506,16 +512,13 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       setErrorMessage(undefined);
       return await callback();
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Unexpected error, reload the app and try again";
+      const message = getUserFacingError(err);
       setErrorMessage(message);
       return {
         statusCode: 500,
         success: false,
         error: "NetworkError",
-        message: message.length ? message : "Unexpected error, try again",
+        message,
         timeStamp: new Date().toISOString(),
       };
     } finally {
@@ -629,6 +632,11 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     password,
     setErrorCb,
   }) => {
+    // Clear any previous failure up front. Clearing only after the request
+    // meant a corrected address still sat under the old "Invalid Email",
+    // making a valid form look rejected.
+    setErrorCb("");
+
     if (!emailRegex.test(email)) {
       setErrorCb("Invalid Email");
       return;
@@ -643,7 +651,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     >(() => auth.login(email, password));
     setErrorCb("");
     if (!loginData.success) {
-      setErrorCb(loginData.message);
+      setErrorCb(sanitizeUserFacingMessage(loginData.message));
       return;
     }
     await exitGuestMode();
@@ -673,7 +681,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       }>
     >(() => auth.signup({ email, password, fullName, role: "parent" }));
     if (!signupData.success) {
-      setErrorCb(signupData.message);
+      setErrorCb(sanitizeUserFacingMessage(signupData.message));
       return;
     }
     await secureTokenStorage.setTokens(
@@ -701,7 +709,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.verifyEmail(token)
     );
     if (!verifyEmailData.success) {
-      setErrorCb(verifyEmailData.message);
+      setErrorCb(sanitizeUserFacingMessage(verifyEmailData.message));
       return;
     }
     onSuccess();
@@ -718,7 +726,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         auth.resendVerificationEmail(email)
       );
       if (!resendData.success) {
-        setErrorCb(resendData.message);
+        setErrorCb(sanitizeUserFacingMessage(resendData.message));
         return resendData;
       }
       return resendData;
@@ -738,7 +746,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.requestPasswordReset(email)
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -759,7 +767,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.vaildateResetToken(email, token)
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -777,15 +785,21 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.resetpassword(email, token, newPassword)
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
   };
 
-  const processOAuthResponse = async (response: Record<string, unknown>) => {
+  const processOAuthResponse = async (
+    response: Record<string, unknown>,
+    status: number
+  ) => {
     if (!response.success) {
-      throw new Error((response.message as string) || "Authentication failed");
+      throw new ApiError(
+        (response.message as string) || "Authentication failed",
+        status
+      );
     }
     const authData = (response.data as Record<string, unknown>) ?? response;
     if (!authData.jwt || !authData.refreshToken || !authData.user) {
@@ -810,24 +824,26 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       setIsLoading(true);
       const googlePlayService = await GoogleSignin.hasPlayServices();
       if (!googlePlayService)
-        throw new Error(
+        throw new UserFacingError(
           "You don't have google play services enabled, enable it and try again."
         );
       let googleResponse;
       try {
         googleResponse = await GoogleSignin.signIn();
       } catch (_) {
-        throw new Error("Authentication unsuccessful, try again", { cause: _ });
+        throw new UserFacingError("Authentication unsuccessful, try again", {
+          cause: _,
+        });
       }
       // google-signin v13+ returns a discriminated union instead of throwing
       // on cancel, so the non-success case has to be handled explicitly --
       // previously a cancel threw and was caught above.
       if (!isSuccessResponse(googleResponse)) {
-        throw new Error("Authentication unsuccessful, try again");
+        throw new UserFacingError("Authentication unsuccessful, try again");
       }
       const { idToken } = googleResponse.data;
       if (!idToken) {
-        throw new Error("No identity token returned");
+        throw new UserFacingError("No identity token returned");
       }
       const request = await fetch(`${BASE_URL}/auth/google`, {
         headers: publicHeaders,
@@ -845,11 +861,9 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         );
         return;
       }
-      await processOAuthResponse(response);
+      await processOAuthResponse(response, request.status);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Unexpected error, try again";
-      Alert.alert(message);
+      Alert.alert(getUserFacingError(error));
     } finally {
       setIsLoading(false);
     }
@@ -876,7 +890,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
           firstName = appleAuthRequestResponse.fullName?.givenName;
           lastName = appleAuthRequestResponse.fullName?.familyName;
         } else {
-          throw new Error("Apple Auth Failed");
+          throw new UserFacingError("Apple Auth Failed");
         }
       } else {
         // Android
@@ -900,7 +914,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
 
       if (!idToken) {
-        throw new Error("No identity token returned");
+        throw new UserFacingError("No identity token returned");
       }
 
       const request = await fetch(`${BASE_URL}/auth/apple`, {
@@ -924,11 +938,9 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         );
         return;
       }
-      await processOAuthResponse(response);
+      await processOAuthResponse(response, request.status);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Unexpected error, try again";
-      Alert.alert(message);
+      Alert.alert(getUserFacingError(error));
     } finally {
       setIsLoading(false);
     }
@@ -944,7 +956,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.setInAppPin(pin)
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -960,7 +972,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.verifyInAppPin(pin)
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -978,7 +990,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.udpateInAppPin({ oldPin, newPin, confirmNewPin })
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -993,7 +1005,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.requestPinReset()
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -1009,7 +1021,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.validatePinResetOtp(otp)
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -1027,7 +1039,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.resetInAppPin({ otp, newPin, confirmNewPin })
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -1044,7 +1056,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.changePassword(oldPassword, newPassword)
     );
     if (!requestData.success) {
-      setErrorCb(requestData.message);
+      setErrorCb(sanitizeUserFacingMessage(requestData.message));
       return;
     }
     onSuccess();
@@ -1056,7 +1068,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.deleteAccount()
     );
     if (!request.success) {
-      setErrorCb(request.message);
+      setErrorCb(sanitizeUserFacingMessage(request.message));
       return;
     }
     await Promise.all([

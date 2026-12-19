@@ -1,20 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "react-native";
-import apiFetch from "../../../apiFetch";
+import apiFetch, { ApiError } from "../../../apiFetch";
 import { BASE_URL } from "../../../constants";
 import useAuth from "../../../contexts/AuthContext";
+import { getUserFacingError } from "../../../utils/errorMessages";
 
 const GENERIC_VOICE_ERROR = "Something went wrong. Please try again.";
-
-const CRYPTIC_PATTERNS = [
-  "request failed",
-  "cannot read prop",
-  "undefined is not",
-  "typeerror",
-  "networkerror",
-  "syntaxerror",
-  "unexpected token",
-];
 
 const useSetPreferredVoice = () => {
   const queryClient = useQueryClient();
@@ -42,8 +33,9 @@ const useSetPreferredVoice = () => {
           request.status === 403
             ? "You've already selected a voice. Upgrade to premium to switch voices."
             : GENERIC_VOICE_ERROR;
-        const msg = response.message ?? fallbackMsg;
-        throw new Error(msg);
+        throw response.message
+          ? new ApiError(response.message, request.status)
+          : new Error(fallbackMsg);
       }
       return response;
     },
@@ -53,12 +45,9 @@ const useSetPreferredVoice = () => {
     },
     onError: (err: Error) => {
       queryClient.invalidateQueries({ queryKey: ["voiceAccess"] });
-      const msgLower = (err.message || "").toLowerCase();
-      const isFriendly =
-        msgLower && !CRYPTIC_PATTERNS.some((p) => msgLower.includes(p));
       Alert.alert(
         "Voice Selection",
-        isFriendly ? err.message : GENERIC_VOICE_ERROR
+        getUserFacingError(err, GENERIC_VOICE_ERROR)
       );
     },
   });

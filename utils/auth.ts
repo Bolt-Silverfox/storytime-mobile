@@ -1,4 +1,4 @@
-import apiFetch from "../apiFetch";
+import apiFetch, { ApiError } from "../apiFetch";
 import { API_V2_URL, BASE_URL } from "../constants";
 
 async function parseErrorResponse(
@@ -11,7 +11,7 @@ async function parseErrorResponse(
   } catch {
     errorData = null;
   }
-  throw new Error(errorData?.message || fallbackMessage);
+  throw new ApiError(errorData?.message || fallbackMessage, response.status);
 }
 
 const API_KEY = process.env.EXPO_PUBLIC_API_KEY;

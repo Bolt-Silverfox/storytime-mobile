@@ -12,6 +12,7 @@ import { getErrorMessage } from "../../utils/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import useAuth from "../../contexts/AuthContext";
 import { iapLogger } from "../../utils/logger";
+import { getUserFacingError, UserFacingError } from "../../utils/errorMessages";
 
 const useSubscribeIAP = (
   selectedPlan: SubscriptionPlan,
@@ -79,7 +80,7 @@ const useSubscribeIAP = (
         onSubscribed?.();
       } catch (err) {
         iapLogger.error("Verification failed, NOT finishing transaction", err);
-        setErrorMessage(getErrorMessage(err));
+        setErrorMessage(getUserFacingError(err));
       }
     },
     onPurchaseError: (error) => {
@@ -121,7 +122,7 @@ const useSubscribeIAP = (
         // Store product queries fail transiently (network/store-side) and the
         // user already sees the message; warn-level = breadcrumb, not a Sentry error.
         iapLogger.warn("Failed to fetch products from google play store", err);
-        setErrorMessage(getErrorMessage(err));
+        setErrorMessage(getUserFacingError(err));
       } finally {
         setIsLoading(false);
       }
@@ -162,14 +163,14 @@ const useSubscribeIAP = (
       setIsLoading(true);
       setErrorMessage("");
       setIsUserCancelled(false);
-      if (!selectedPlan) throw new Error("Select a valid plan");
+      if (!selectedPlan) throw new UserFacingError("Select a valid plan");
       const sub = subscriptions.find((s) => {
         const id = s.id;
         return id ? getPlanName(id) === selectedPlan : false;
       });
-      if (!sub) throw new Error("Subscription not found, retry.");
+      if (!sub) throw new UserFacingError("Subscription not found, retry.");
       const productId = sub.id;
-      if (!productId) throw new Error("Product not found");
+      if (!productId) throw new UserFacingError("Product not found");
       await requestPurchase({
         request: {
           apple: { sku: productId },
@@ -178,7 +179,7 @@ const useSubscribeIAP = (
         type: "subs",
       });
     } catch (err) {
-      setErrorMessage(getErrorMessage(err));
+      setErrorMessage(getUserFacingError(err));
     } finally {
       setIsLoading(false);
     }

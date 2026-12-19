@@ -19,6 +19,7 @@ import useGenerateStoryAsync from "../../../hooks/tanstack/mutationHooks/useGene
 import { StoryNavigatorProp } from "../../../Navigation/StoryNavigator";
 import { GenerateStoryInput } from "../../../types";
 import { useTheme } from "../../../theme/ThemeContext";
+import { getUserFacingError } from "../../../utils/errorMessages";
 
 /** Split a comma/newline separated field into a trimmed, de-duped list. */
 const parseList = (value: string): string[] =>
@@ -101,9 +102,10 @@ const CreateStoryScreen = () => {
       },
       onError: (err) => {
         setError(
-          err instanceof Error
-            ? err.message
-            : "We couldn't start your story. Please try again."
+          getUserFacingError(
+            err,
+            "We couldn't start your story. Please try again."
+          )
         );
       },
     });
