@@ -37,6 +37,7 @@ todo.txt
 .env
 # any .env copy/backup — these hold real keys and must never be committed
 .env.*
+.env*~
 !.env.example
 
 # FCM Configuration Files (contain sensitive credentials)
