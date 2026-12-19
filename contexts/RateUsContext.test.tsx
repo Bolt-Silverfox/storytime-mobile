@@ -4,6 +4,8 @@ import useRateUs, { RateUsProvider } from "./RateUsContext";
 
 type ModalProps = {
   visible: boolean;
+  onRate: () => void;
+  onSendFeedback: () => void;
   onCancel: () => void;
   onDismiss: () => void;
 };
@@ -41,7 +43,10 @@ jest.mock("../utils/rateUsStorage", () => ({
   getFinishedStoryCount: jest.fn(() => mockFinishedCount()),
 }));
 let mockFinishedCount: () => Promise<number> = () => Promise.resolve(1);
-jest.mock("../utils/storeLinks", () => ({ openStoreForRating: jest.fn() }));
+const mockOpenStore = jest.fn();
+jest.mock("../utils/storeLinks", () => ({
+  openStoreForRating: () => mockOpenStore(),
+}));
 
 const navigationRef = {
   isReady: () => true,
@@ -186,4 +191,53 @@ it("lets a withdrawn prompt's next request start a fresh flow", async () => {
   await startReading(next);
   expect(next).toHaveBeenCalledTimes(1);
   expect(mockModalProps.visible).toBe(false);
+});
+
+it("never shows the prompt when the reader left while it was being decided", async () => {
+  let release!: (count: number) => void;
+  mockFinishedCount = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  const goToStory = jest.fn();
+  const pending = ctx.maybePromptRateUs(goToStory);
+  mockRouteKey = "home-1";
+  await act(async () => {
+    release(1);
+    await pending;
+  });
+  expect(mockModalProps.visible).toBe(false);
+  expect(goToStory).not.toHaveBeenCalled();
+});
+
+describe("records nothing when the reader is no longer on the story screen", () => {
+  const leaveUnobserved = async (goToStory: () => void) => {
+    await startReading(goToStory);
+    mockRouteKey = "home-1";
+  };
+
+  it("on rate", async () => {
+    const goToStory = jest.fn();
+    await leaveUnobserved(goToStory);
+    act(() => mockModalProps.onRate());
+    expect(mockOpenStore).not.toHaveBeenCalled();
+    expect(mockMarkAppRated).not.toHaveBeenCalled();
+    expect(mockModalProps.visible).toBe(false);
+    expect(goToStory).not.toHaveBeenCalled();
+  });
+
+  it("on not now", async () => {
+    await leaveUnobserved(jest.fn());
+    act(() => mockModalProps.onDismiss());
+    expect(mockDismissAppRating).not.toHaveBeenCalled();
+    expect(mockModalProps.visible).toBe(false);
+  });
+
+  it("on send feedback", async () => {
+    await leaveUnobserved(jest.fn());
+    act(() => mockModalProps.onSendFeedback());
+    expect(mockDismissAppRating).not.toHaveBeenCalled();
+    expect(navigationRef.navigate).not.toHaveBeenCalled();
+    expect(mockModalProps.visible).toBe(false);
+  });
 });

@@ -59,11 +59,16 @@ const RateUsProvider = ({
     [navigationRef]
   );
 
+  const ownsCurrentRoute = useCallback(
+    () => pendingRouteKeyRef.current === currentRouteKey(),
+    [currentRouteKey]
+  );
+
   const runPending = useCallback(() => {
     const proceed = pendingProceedRef.current;
     pendingProceedRef.current = null;
-    if (pendingRouteKeyRef.current === currentRouteKey()) proceed?.();
-  }, [currentRouteKey]);
+    if (ownsCurrentRoute()) proceed?.();
+  }, [ownsCurrentRoute]);
 
   const close = useCallback(() => {
     promptOpenRef.current = false;
@@ -79,10 +84,13 @@ const RateUsProvider = ({
 
   useEffect(() => {
     if (!visible) return;
-    return navigationRef.addListener("state", () => {
-      if (pendingRouteKeyRef.current !== currentRouteKey()) close();
-    });
-  }, [visible, navigationRef, currentRouteKey, close]);
+    const closeIfLeft = () => {
+      if (!ownsCurrentRoute()) close();
+    };
+    const unsubscribe = navigationRef.addListener("state", closeIfLeft);
+    closeIfLeft();
+    return unsubscribe;
+  }, [visible, navigationRef, ownsCurrentRoute, close]);
 
   const rateNow = useCallback(() => {
     openStoreForRating();
@@ -141,11 +149,13 @@ const RateUsProvider = ({
       <RateUsModal
         visible={visible}
         onRate={() => {
+          if (!ownsCurrentRoute()) return close();
           rateNow();
           close();
           runPending();
         }}
         onSendFeedback={() => {
+          if (!ownsCurrentRoute()) return close();
           dismissAppRating.mutate(undefined, {
             onError: () => {
               promptedThisSessionRef.current = false;
@@ -170,6 +180,7 @@ const RateUsProvider = ({
           }
         }}
         onDismiss={() => {
+          if (!ownsCurrentRoute()) return close();
           dismissAppRating.mutate(undefined, {
             onError: () => {
               // Dismissal didn't persist — let the prompt reappear so it isn't
