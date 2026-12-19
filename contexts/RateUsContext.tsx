@@ -77,6 +77,13 @@ const RateUsProvider = ({
     []
   );
 
+  useEffect(() => {
+    if (!visible) return;
+    return navigationRef.addListener("state", () => {
+      if (pendingRouteKeyRef.current !== currentRouteKey()) close();
+    });
+  }, [visible, navigationRef, currentRouteKey, close]);
+
   const rateNow = useCallback(() => {
     openStoreForRating();
     markAppRated.mutate(undefined, {

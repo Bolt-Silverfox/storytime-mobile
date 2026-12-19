@@ -10,6 +10,9 @@ type ModalProps = {
 
 let mockModalProps: ModalProps;
 let mockRouteKey = "storyDetails-1";
+const mockMarkAppRated = jest.fn();
+const mockDismissAppRating = jest.fn();
+const stateListeners = new Set<() => void>();
 
 jest.mock("../components/modals/RateUsModal", () => ({
   __esModule: true,
@@ -28,11 +31,11 @@ jest.mock("../hooks/tanstack/queryHooks/useGetUserProfile", () => ({
 }));
 jest.mock("../hooks/tanstack/mutationHooks/useMarkAppRated", () => ({
   __esModule: true,
-  default: () => ({ mutate: jest.fn() }),
+  default: () => ({ mutate: mockMarkAppRated }),
 }));
 jest.mock("../hooks/tanstack/mutationHooks/useDismissAppRating", () => ({
   __esModule: true,
-  default: () => ({ mutate: jest.fn() }),
+  default: () => ({ mutate: mockDismissAppRating }),
 }));
 jest.mock("../utils/rateUsStorage", () => ({
   getFinishedStoryCount: jest.fn(() => mockFinishedCount()),
@@ -44,7 +47,17 @@ const navigationRef = {
   isReady: () => true,
   navigate: jest.fn(),
   getCurrentRoute: () => ({ key: mockRouteKey }),
+  addListener: (_event: "state", listener: () => void) => {
+    stateListeners.add(listener);
+    return () => stateListeners.delete(listener);
+  },
 };
+
+const navigateTo = (routeKey: string) =>
+  act(() => {
+    mockRouteKey = routeKey;
+    stateListeners.forEach((listener) => listener());
+  });
 
 let ctx: ReturnType<typeof useRateUs>;
 const Probe = () => {
@@ -55,6 +68,7 @@ const Probe = () => {
 let renderer: ReturnType<typeof TestRenderer.create> | undefined;
 
 beforeEach(() => {
+  jest.clearAllMocks();
   mockRouteKey = "storyDetails-1";
   mockFinishedCount = () => Promise.resolve(1);
   act(() => {
@@ -142,4 +156,34 @@ it("does not replay a story the reader already opened while the prompt was being
   if (!firstShown) first();
   act(() => mockModalProps.onCancel());
   expect(first).not.toHaveBeenCalled();
+});
+
+it("withdraws the prompt when the reader leaves the story screen before it is shown", async () => {
+  const goToStory = jest.fn();
+  await startReading(goToStory);
+  expect(mockModalProps.visible).toBe(true);
+  navigateTo("home-1");
+  expect(mockModalProps.visible).toBe(false);
+  expect(goToStory).not.toHaveBeenCalled();
+  expect(mockMarkAppRated).not.toHaveBeenCalled();
+  expect(mockDismissAppRating).not.toHaveBeenCalled();
+});
+
+it("keeps the prompt while the reader stays on the story screen", async () => {
+  const goToStory = jest.fn();
+  await startReading(goToStory);
+  navigateTo("storyDetails-1");
+  expect(mockModalProps.visible).toBe(true);
+  act(() => mockModalProps.onDismiss());
+  expect(mockDismissAppRating).toHaveBeenCalledTimes(1);
+  expect(goToStory).toHaveBeenCalledTimes(1);
+});
+
+it("lets a withdrawn prompt's next request start a fresh flow", async () => {
+  await startReading(jest.fn());
+  navigateTo("home-1");
+  const next = jest.fn();
+  await startReading(next);
+  expect(next).toHaveBeenCalledTimes(1);
+  expect(mockModalProps.visible).toBe(false);
 });
