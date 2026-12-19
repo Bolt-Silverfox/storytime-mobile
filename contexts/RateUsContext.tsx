@@ -3,6 +3,7 @@ import {
   ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -43,18 +44,38 @@ const RateUsProvider = ({
 
   const [visible, setVisible] = useState(false);
   const pendingProceedRef = useRef<(() => void) | null>(null);
+  const pendingRouteKeyRef = useRef<string | undefined>(undefined);
+  const promptOpenRef = useRef(false);
   const promptedThisSessionRef = useRef(false);
   // Reserved synchronously while an eligibility check is awaiting storage, so two
   // rapid calls can't both pass the guards and clobber pendingProceedRef.
   const checkInFlightRef = useRef(false);
 
+  const currentRouteKey = useCallback(
+    () =>
+      navigationRef.isReady()
+        ? navigationRef.getCurrentRoute()?.key
+        : undefined,
+    [navigationRef]
+  );
+
   const runPending = useCallback(() => {
     const proceed = pendingProceedRef.current;
     pendingProceedRef.current = null;
-    proceed?.();
+    if (pendingRouteKeyRef.current === currentRouteKey()) proceed?.();
+  }, [currentRouteKey]);
+
+  const close = useCallback(() => {
+    promptOpenRef.current = false;
+    setVisible(false);
   }, []);
 
-  const close = useCallback(() => setVisible(false), []);
+  useEffect(
+    () => () => {
+      pendingProceedRef.current = null;
+    },
+    []
+  );
 
   const rateNow = useCallback(() => {
     openStoreForRating();
@@ -69,6 +90,12 @@ const RateUsProvider = ({
 
   const maybePromptRateUs = useCallback(
     async (onProceed?: () => void): Promise<boolean> => {
+      const ownerRouteKey = currentRouteKey();
+      if (promptOpenRef.current) {
+        pendingProceedRef.current = onProceed ?? null;
+        pendingRouteKeyRef.current = ownerRouteKey;
+        return true;
+      }
       // Never prompt guests/unauthed users or anyone already resolved.
       if (
         !profile ||
@@ -89,14 +116,16 @@ const RateUsProvider = ({
           return false;
         }
         pendingProceedRef.current = onProceed ?? null;
+        pendingRouteKeyRef.current = ownerRouteKey;
         promptedThisSessionRef.current = true;
+        promptOpenRef.current = true;
         setVisible(true);
         return true;
       } finally {
         checkInFlightRef.current = false;
       }
     },
-    [profile, user?.id]
+    [profile, user?.id, currentRouteKey]
   );
 
   return (
