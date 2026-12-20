@@ -3,7 +3,7 @@ import { Alert } from "react-native";
 import { QUERY_KEYS } from "../../../constants";
 import useAuth from "../../../contexts/AuthContext";
 import { AuthProvider } from "../../../types";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
+import { getUserFacingError } from "../../../utils/errorMessages";
 import auth from "../../../utils/auth";
 
 export const useLinkGoogle = ({
@@ -26,7 +26,7 @@ export const useLinkGoogle = ({
     onError: (err) => {
       Alert.alert(
         "Error",
-        sanitizeUserFacingMessage(err.message, "Failed to link Google account.")
+        getUserFacingError(err, "Failed to link Google account.")
       );
     },
   });
@@ -52,7 +52,7 @@ export const useLinkApple = ({
     onError: (err) => {
       Alert.alert(
         "Error",
-        sanitizeUserFacingMessage(err.message, "Failed to link Apple account.")
+        getUserFacingError(err, "Failed to link Apple account.")
       );
     },
   });
@@ -78,7 +78,7 @@ export const useUnlinkProvider = ({
     onError: (err) => {
       Alert.alert(
         "Error",
-        sanitizeUserFacingMessage(err.message, "Failed to unlink account.")
+        getUserFacingError(err, "Failed to unlink account.")
       );
     },
   });
