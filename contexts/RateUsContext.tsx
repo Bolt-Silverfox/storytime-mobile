@@ -3,7 +3,6 @@ import {
   ReactNode,
   useCallback,
   useContext,
-  useEffect,
   useRef,
   useState,
 } from "react";
@@ -20,9 +19,8 @@ import useAuth from "./AuthContext";
 type RateUsContextType = {
   /**
    * Decides whether to show the rate-us prompt. When it shows, `onProceed` (if
-   * given) is invoked after the modal closes. Returns true when the caller
-   * should NOT run its own navigation: the prompt was shown, or the caller's
-   * screen was left while eligibility was being checked.
+   * given) is invoked after the modal closes. Returns true when the prompt was
+   * shown (caller should NOT run its own navigation), false otherwise.
    */
   maybePromptRateUs: (onProceed?: () => void) => Promise<boolean>;
   /** Opens the store to rate and marks the user as rated. */
@@ -45,60 +43,18 @@ const RateUsProvider = ({
 
   const [visible, setVisible] = useState(false);
   const pendingProceedRef = useRef<(() => void) | null>(null);
-  const pendingRouteKeyRef = useRef<string | undefined>(undefined);
-  const promptOpenRef = useRef(false);
-  const shownRef = useRef(false);
   const promptedThisSessionRef = useRef(false);
   // Reserved synchronously while an eligibility check is awaiting storage, so two
   // rapid calls can't both pass the guards and clobber pendingProceedRef.
   const checkInFlightRef = useRef(false);
 
-  const currentRouteKey = useCallback(
-    () =>
-      navigationRef.isReady()
-        ? navigationRef.getCurrentRoute()?.key
-        : undefined,
-    [navigationRef]
-  );
-
-  const ownsCurrentRoute = useCallback(
-    () => pendingRouteKeyRef.current === currentRouteKey(),
-    [currentRouteKey]
-  );
-
   const runPending = useCallback(() => {
     const proceed = pendingProceedRef.current;
     pendingProceedRef.current = null;
-    if (ownsCurrentRoute()) proceed?.();
-  }, [ownsCurrentRoute]);
-
-  const close = useCallback(() => {
-    promptOpenRef.current = false;
-    setVisible(false);
+    proceed?.();
   }, []);
 
-  const withdraw = useCallback(() => {
-    pendingProceedRef.current = null;
-    if (!shownRef.current) promptedThisSessionRef.current = false;
-    close();
-  }, [close]);
-
-  useEffect(
-    () => () => {
-      pendingProceedRef.current = null;
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (!visible) return;
-    const closeIfLeft = () => {
-      if (!ownsCurrentRoute()) withdraw();
-    };
-    const unsubscribe = navigationRef.addListener("state", closeIfLeft);
-    closeIfLeft();
-    return unsubscribe;
-  }, [visible, navigationRef, ownsCurrentRoute, withdraw]);
+  const close = useCallback(() => setVisible(false), []);
 
   const rateNow = useCallback(() => {
     openStoreForRating();
@@ -113,12 +69,6 @@ const RateUsProvider = ({
 
   const maybePromptRateUs = useCallback(
     async (onProceed?: () => void): Promise<boolean> => {
-      const ownerRouteKey = currentRouteKey();
-      if (promptOpenRef.current) {
-        pendingProceedRef.current = onProceed ?? null;
-        pendingRouteKeyRef.current = ownerRouteKey;
-        return true;
-      }
       // Never prompt guests/unauthed users or anyone already resolved.
       if (
         !profile ||
@@ -135,24 +85,18 @@ const RateUsProvider = ({
       checkInFlightRef.current = true;
       try {
         const finishedStoryCount = await getFinishedStoryCount(user?.id);
-        if (ownerRouteKey !== currentRouteKey()) {
-          return true;
-        }
         if (finishedStoryCount < 1) {
           return false;
         }
         pendingProceedRef.current = onProceed ?? null;
-        pendingRouteKeyRef.current = ownerRouteKey;
         promptedThisSessionRef.current = true;
-        shownRef.current = false;
-        promptOpenRef.current = true;
         setVisible(true);
         return true;
       } finally {
         checkInFlightRef.current = false;
       }
     },
-    [profile, user?.id, currentRouteKey]
+    [profile, user?.id]
   );
 
   return (
@@ -160,17 +104,12 @@ const RateUsProvider = ({
       {children}
       <RateUsModal
         visible={visible}
-        onShown={() => {
-          shownRef.current = true;
-        }}
         onRate={() => {
-          if (!ownsCurrentRoute()) return withdraw();
           rateNow();
           close();
           runPending();
         }}
         onSendFeedback={() => {
-          if (!ownsCurrentRoute()) return withdraw();
           dismissAppRating.mutate(undefined, {
             onError: () => {
               promptedThisSessionRef.current = false;
@@ -195,7 +134,6 @@ const RateUsProvider = ({
           }
         }}
         onDismiss={() => {
-          if (!ownsCurrentRoute()) return withdraw();
           dismissAppRating.mutate(undefined, {
             onError: () => {
               // Dismissal didn't persist — let the prompt reappear so it isn't

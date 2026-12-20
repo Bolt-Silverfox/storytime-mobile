@@ -26,8 +26,6 @@ type PropTypes = {
    * treating an incidental dismissal as final silently burns it.
    */
   onCancel: () => void;
-  /** Called once the native modal is actually on screen. */
-  onShown: () => void;
 };
 
 /** The store this build actually links to, for copy that names it. */
@@ -51,7 +49,6 @@ const RateUsModal = ({
   onSendFeedback,
   onDismiss,
   onCancel,
-  onShown,
 }: PropTypes) => {
   const { tokens } = useTheme();
   const styles = useMemo(() => makeStyles(tokens), [tokens]);
@@ -97,7 +94,6 @@ const RateUsModal = ({
       transparent
       animationType="slide"
       onRequestClose={onCancel}
-      onShow={onShown}
     >
       <Pressable onPress={onCancel} style={styles.overlay}>
         <Pressable style={styles.sheet}>
