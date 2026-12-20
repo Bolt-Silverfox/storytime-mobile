@@ -313,4 +313,51 @@ describe.each([
     failAt(path, () => Promise.reject(new TypeError("Network request failed")));
     expect(await alerted()).toBe(OFFLINE);
   });
+
+  const jsonBody = (status: number, body: unknown) => () =>
+    Promise.resolve({
+      ok: status >= 200 && status < 300,
+      status,
+      statusText: "",
+      json: async () => body,
+    });
+
+  it.each([
+    [429, null, RATE_LIMITED],
+    [500, null, SERVER],
+    [503, [], SERVER],
+    [429, "x", RATE_LIMITED],
+    [500, 7, SERVER],
+  ])(
+    "reports a %i with a %j body by its status",
+    async (status, body, copy) => {
+      failAt(path, jsonBody(status, body));
+      expect(await alerted()).toBe(copy);
+    }
+  );
+
+  it.each([null, [], "x", { success: true, data: "x" }])(
+    "keeps a malformed success body %j generic",
+    async (body) => {
+      failAt(path, jsonBody(200, body));
+      expect(await alerted()).toBe("Something went wrong. Please try again.");
+    }
+  );
+
+  it("signs in on a valid success body", async () => {
+    failAt(
+      path,
+      jsonBody(200, {
+        success: true,
+        data: {
+          jwt: "jwt",
+          refreshToken: "refresh",
+          user: { id: "u1", email: EMAIL },
+        },
+      })
+    );
+    await alerted();
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(ctx.user).toEqual({ id: "u1", email: EMAIL });
+  });
 });

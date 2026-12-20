@@ -792,11 +792,16 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const readOAuthBody = async (request: Response) => {
+    let body: unknown;
     try {
-      return await request.json();
+      body = await request.json();
     } catch {
+      body = null;
+    }
+    if (typeof body !== "object" || body === null) {
       throw new ApiError("Authentication failed", request.status);
     }
+    return body as Record<string, unknown>;
   };
 
   const processOAuthResponse = async (
