@@ -34,7 +34,7 @@ todo.txt
 
 # local env files and any copy/backup of them — these hold real keys and must never be committed
 .env*
-\#.env#
+\#.env*#
 *.env.swp
 !.env.example
 
