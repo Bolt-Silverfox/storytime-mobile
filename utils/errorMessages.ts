@@ -123,8 +123,17 @@ const STATUS_COPY: { test: (status: number) => boolean; copy: string }[] = [
 ];
 
 const GENERIC = "Something went wrong. Please try again.";
+const TRANSIENT_AUTH =
+  "We couldn't confirm you're signed in. Please try again.";
 const OFFLINE =
   "You appear to be offline. Check your connection and try again.";
+
+const APPLICATION_COPY = new Set([
+  GENERIC,
+  TRANSIENT_AUTH,
+  OFFLINE,
+  ...STATUS_COPY.map((entry) => entry.copy),
+]);
 
 /**
  * Transport failures only — the cases where the request never reached a
@@ -153,18 +162,17 @@ const OFFLINE =
  * is nothing but the word "timeout" — a socket timeout, never something a
  * human wrote for a parent.
  *
- * This pattern is checked BEFORE `INTERNAL_MARKERS` and before the allowlist,
- * in both entry points, so whatever it matches is shown to the user as a
- * connection problem with no further filtering. That is why it has to stay
- * narrow and phrase-shaped. Deliberately NOT here:
+ * It is only tested against a fetch rejection found in the cause chain: an
+ * `Error` subclass such as `TypeError` or expo's `FetchError`, never a plain
+ * `Error`, an `ApiError` or a bare string, which can all carry server text. It is checked
+ * before `INTERNAL_MARKERS` and the allowlist, so it has to stay narrow and
+ * phrase-shaped. Deliberately NOT here:
  * - a bare /network error/ — apiFetch's copy for an unmapped status is
  *   "An unexpected network error occurred", which is ours, standing in for a
  *   server response rather than describing the device;
  * - `ECONNREFUSED`/`ETIMEDOUT`-style errnos and "failed to connect to X" —
  *   those read the same whether it was the phone or the SERVER that could not
- *   reach a host ("Failed to connect to Redis ... ECONNREFUSED"), and raw
- *   backend failure text does reach `sanitizeUserFacingMessage` through a
- *   job's `error` field;
+ *   reach a host ("Failed to connect to Redis ... ECONNREFUSED");
  * - a bare /\boffline\b/ — a sentence can mention offline reading without
  *   being about connectivity.
  *
@@ -174,41 +182,9 @@ const OFFLINE =
  * mid-flight cancellation as the native description, both behind the same
  * prefix). A request we gave up on is close enough to a connection problem
  * from the user's point of view.
- *
- * In the other direction, "fetch failed" is also Node's own transport error
- * text, and the backend forwards a failed job's raw `error`/`failedReason` to
- * the client — so an upstream failure the SERVER hit could be told to a parent
- * as their connection problem. No current route appears to: the Gemini path
- * replaces the string with copy of its own before anything can forward it.
- * That containment is partly incidental, though: the ElevenLabs client can
- * produce the same string and rethrows it raw, held back only by a generic
- * 500. Keeping client detection working is worth the residual risk, but the
- * remedy for a future leak belongs at the source rather than in an
- * ever-narrower pattern here.
  */
 const OFFLINE_PATTERN =
   /fetch failed|network request (?:failed|timed out)|connection appears to be offline|network connection was lost|unable to resolve host|no address associated with hostname|specified hostname could not be found|could not connect to the server|the request timed out|(?:connect|read|socket|handshake) timed out|network is unreachable|no internet connection|^timeout$/i;
-
-/**
- * Offline classification is by message, and an `ApiError` is raised only after
- * `apiFetch` has an HTTP response in hand (or, in two cases, as fixed
- * client-side copy: "Session expired" and the `transientAuth`
- * "Authentication temporary failure, try again"). None of those messages is a
- * description of the device's transport, so none should be read as a verdict
- * on the user's connection — which is what `/timeout/` matching a 504's
- * "Gateway Timeout" body amounted to.
- *
- * The cost of the exclusion: losing connectivity during a token refresh yields
- * the `transientAuth` 401 and therefore 401 copy ("Try signing in again")
- * rather than offline copy. That is pre-existing — the fixed message never
- * matched the pattern either — but it is the one case where an `ApiError`
- * really does stand in for a transport failure.
- */
-const isOfflineError = (err: unknown): boolean => {
-  if (err instanceof ApiError) return false;
-  const message = err instanceof Error ? err.message : String(err ?? "");
-  return OFFLINE_PATTERN.test(message);
-};
 
 /**
  * Converts any thrown value into copy safe to render in the UI.
@@ -218,10 +194,45 @@ const isOfflineError = (err: unknown): boolean => {
  * message is still available on the error for logging and Sentry — this only
  * governs what a user reads.
  */
-export const getUserFacingError = (err: unknown): string => {
+const MAX_CAUSE_DEPTH = 5;
+
+const isTransportError = (err: Error): boolean =>
+  Object.getPrototypeOf(err) !== Error.prototype &&
+  OFFLINE_PATTERN.test(err.message);
+
+const isOfflineError = (err: unknown): boolean => {
+  let current = err;
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH; depth++) {
+    if (!(current instanceof Error) || current instanceof ApiError)
+      return false;
+    if (isTransportError(current)) return true;
+    current = current.cause;
+  }
+  return false;
+};
+
+const findApiError = (err: unknown): ApiError | undefined => {
+  let current = err;
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH; depth++) {
+    if (current instanceof ApiError) return current;
+    if (!(current instanceof Error)) return undefined;
+    current = current.cause;
+  }
+  return undefined;
+};
+
+export class UserFacingError extends Error {}
+
+export const getUserFacingError = (
+  thrown: unknown,
+  fallback: string = GENERIC
+): string => {
+  if (thrown instanceof UserFacingError) return thrown.message;
+  const err = findApiError(thrown) ?? thrown;
   if (isOfflineError(err)) return OFFLINE;
 
   if (err instanceof ApiError) {
+    if (err.transientAuth) return TRANSIENT_AUTH;
     const serverMessage = err.message?.trim();
     if (serverMessage && isSafeToShow(serverMessage)) {
       return serverMessage;
@@ -236,17 +247,15 @@ export const getUserFacingError = (err: unknown): string => {
   if (message && isSafeToShow(message)) {
     return message;
   }
-  return GENERIC;
+  return fallback;
 };
 
 /**
- * Sanitises an already-stringified error for display.
- *
- * Several hooks collapse errors to `new Error(getErrorMessage(err))` before
- * they reach the UI, so the status and error class are gone by render time.
- * This applies the same allowlist to the bare string: recognised user-facing
- * copy passes through, anything else becomes generic text rather than showing
- * a raw backend message.
+ * Sanitises a message taken from a response body (an auth reply, a failed
+ * job's `error`) for display. A caught error goes to `getUserFacingError`
+ * instead: a bare string cannot say whether it came from a transport failure,
+ * so this never reports the device as offline. Copy this module produced
+ * passes through unchanged.
  */
 export const sanitizeUserFacingMessage = (
   // `unknown` rather than `string`: several callers pass a field taken
@@ -262,11 +271,22 @@ export const sanitizeUserFacingMessage = (
 ): string => {
   const trimmed = typeof message === "string" ? message.trim() : undefined;
   if (!trimmed) return fallback;
-  if (OFFLINE_PATTERN.test(trimmed)) {
-    return OFFLINE;
-  }
-  if (isSafeToShow(trimmed)) return trimmed;
+  if (APPLICATION_COPY.has(trimmed) || isSafeToShow(trimmed)) return trimmed;
   return fallback;
+};
+
+export const sanitizeCouponMessage = (
+  thrown: unknown,
+  fallback: string
+): string => {
+  const apiError = findApiError(thrown);
+  const source = apiError ?? thrown;
+  const message =
+    source instanceof Error ? source.message : (source as unknown);
+  const trimmed = typeof message === "string" ? message.trim() : undefined;
+  if (!trimmed) return fallback;
+  if (isOfflineError(source)) return OFFLINE;
+  return COUPON_MESSAGE.test(trimmed) ? trimmed : fallback;
 };
 
 export default getUserFacingError;
