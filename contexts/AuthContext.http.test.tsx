@@ -233,3 +233,84 @@ describe("sign-in messages the app writes itself", () => {
     );
   });
 });
+
+describe.each([
+  ["Google", "/auth/google", () => ctx.handleGoogleAuth()],
+  [
+    "Apple",
+    "/auth/apple",
+    () => {
+      const apple = jest.requireMock(
+        "@invertase/react-native-apple-authentication"
+      ).appleAuth as Record<string, jest.Mock>;
+      apple.performRequest.mockResolvedValueOnce({
+        user: "apple-user",
+        identityToken: "apple-token",
+      });
+      apple.getCredentialStateForUser.mockResolvedValueOnce(1);
+      return ctx.handleAppleAuth();
+    },
+  ],
+] as const)("%s sign-in over real HTTP", (_provider, path, run) => {
+  const alerted = async () => {
+    await act(async () => {
+      await run();
+    });
+    return alertSpy.mock.calls.at(-1)?.[0];
+  };
+
+  const nonJson = (status: number, body: string) => () =>
+    Promise.resolve({
+      ok: status >= 200 && status < 300,
+      status,
+      statusText: "",
+      json: async () => {
+        throw new SyntaxError(`JSON Parse error: ${body}`);
+      },
+    });
+
+  it("reports a non-JSON 429 as rate limiting", async () => {
+    failAt(path, nonJson(429, "Unexpected character: <"));
+    expect(await alerted()).toBe(RATE_LIMITED);
+  });
+
+  it("reports a non-JSON 500 as a server failure", async () => {
+    failAt(path, nonJson(500, "Unexpected character: <"));
+    expect(await alerted()).toBe(SERVER);
+  });
+
+  it("reports an empty 503 as a server failure", async () => {
+    failAt(path, nonJson(503, "Unexpected end of input"));
+    expect(await alerted()).toBe(SERVER);
+  });
+
+  it("keeps a non-JSON success body generic", async () => {
+    failAt(path, nonJson(200, "Unexpected character: <"));
+    expect(await alerted()).toBe("Something went wrong. Please try again.");
+  });
+
+  it("reports a JSON 500 as a server failure", async () => {
+    failAt(path, httpFailure(500, "Throttled upstream"));
+    expect(await alerted()).toBe(SERVER);
+  });
+
+  it("asks to link an existing account on a JSON 409", async () => {
+    failAt(path, () =>
+      Promise.resolve({
+        ok: false,
+        status: 409,
+        statusText: "",
+        json: async () => ({
+          success: false,
+          error: "ACCOUNT_EXISTS_LINK_REQUIRED",
+        }),
+      })
+    );
+    expect(await alerted()).toBe("Account Already Exists");
+  });
+
+  it("reports a rejected fetch as offline", async () => {
+    failAt(path, () => Promise.reject(new TypeError("Network request failed")));
+    expect(await alerted()).toBe(OFFLINE);
+  });
+});

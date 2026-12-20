@@ -791,6 +791,14 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     onSuccess();
   };
 
+  const readOAuthBody = async (request: Response) => {
+    try {
+      return await request.json();
+    } catch {
+      throw new ApiError("Authentication failed", request.status);
+    }
+  };
+
   const processOAuthResponse = async (
     response: Record<string, unknown>,
     status: number
@@ -850,7 +858,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         body: JSON.stringify({ id_token: idToken }),
         method: "POST",
       });
-      const response = await request.json();
+      const response = await readOAuthBody(request);
       if (
         request.status === 409 &&
         response.error === "ACCOUNT_EXISTS_LINK_REQUIRED"
@@ -927,7 +935,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         method: "POST",
       });
 
-      const response = await request.json();
+      const response = await readOAuthBody(request);
       if (
         request.status === 409 &&
         response.error === "ACCOUNT_EXISTS_LINK_REQUIRED"
