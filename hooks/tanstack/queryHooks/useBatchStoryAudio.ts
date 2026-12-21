@@ -3,10 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import apiFetch, { ApiError } from "../../../apiFetch";
 import { BASE_URL } from "../../../constants";
 import { QueryResponse } from "../../../types";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
 import { getErrorMessage } from "../../../utils/utils";
 import { audioLogger } from "../../../utils/logger";
 import useStoryAudioBatchSSE from "../../useStoryAudioBatchSSE";
+import {
+  getUserFacingError,
+  sanitizeUserFacingMessage,
+} from "../../../utils/errorMessages";
 
 export type BatchParagraph = {
   index: number;
@@ -61,7 +64,6 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   const prevVoiceRef = useRef<string | null>(voiceId);
   const lastInitializedBatchIdRef = useRef<string | null>(null);
   const lastDataUpdatedAtRef = useRef<number>(0);
-  const terminalReconcileRef = useRef(0);
 
   // Reset state when voice changes
   useEffect(() => {
@@ -71,6 +73,15 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
       setMergedParagraphs(null);
       setFailedParagraphs([]);
       setBatchError(null);
+      // SYNCHRONOUSLY, not via the [mergedParagraphs] sync effect below. That
+      // effect runs after the re-render, and `syncToCache` changes identity with
+      // `voiceId`, so the status effect re-runs FIRST — reading this ref while it
+      // still held the previous voice's paragraphs, merging them, and writing
+      // them straight back. The reset then looked complete while the old audio
+      // was still in the ref, and a failed index for the NEW voice that matched
+      // one of those positions was filtered out of `effectiveFailedParagraphs`,
+      // hiding the failure and the Retry banner.
+      mergedParagraphsRef.current = null;
       lastInitializedBatchIdRef.current = null;
       lastDataUpdatedAtRef.current = 0;
     }
@@ -104,7 +115,6 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
         (newJobId && newJobId !== lastInitializedBatchIdRef.current)
       ) {
         lastDataUpdatedAtRef.current = batchQuery.dataUpdatedAt;
-        terminalReconcileRef.current++;
         setMergedParagraphs(batchQuery.data.paragraphs);
         setBatchJobId(newJobId);
         lastInitializedBatchIdRef.current = newJobId;
@@ -114,15 +124,13 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
           cached._failedParagraphs?.length ? cached._failedParagraphs : []
         );
         setBatchError(cached._batchError ?? null);
-      } else {
-        lastDataUpdatedAtRef.current = batchQuery.dataUpdatedAt;
-        const refetched = batchQuery.data.paragraphs;
-        setMergedParagraphs((prev) =>
-          prev ? applyRecoveredAudio(prev, refetched) : prev
-        );
       }
     }
-  }, [batchQuery.data, batchQuery.dataUpdatedAt, mergedParagraphs]);
+    // `voiceId` is a dependency because the effect records it on the ref above.
+    // Re-running on a voice change is harmless and in fact wanted: the
+    // dataUpdatedAt gate still applies, and the voice reset sets
+    // lastDataUpdatedAtRef to 0 so the new voice's response seeds exactly once.
+  }, [batchQuery.data, batchQuery.dataUpdatedAt, mergedParagraphs, voiceId]);
 
   // Phase 2 (primary): stream completed paragraphs over SSE instead of polling.
   const sse = useStoryAudioBatchSSE(batchJobId);
@@ -148,33 +156,43 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   // Normalize whichever source is live into the BatchStatusResponse shape the
   // merge effect already understands. SSE `failedParagraphs` indices are
   // reconciled in the effect at terminal (the stream reports only a count).
-  const statusData: BatchStatusResponse | null = useMemo(() => {
-    if (usingSSE) {
-      const mapped: BatchStatusResponse["status"] =
-        sse.status === "completed"
-          ? "completed"
-          : sse.status === "failed"
-            ? "failed"
-            : "processing";
-      return {
-        status: mapped,
-        completedParagraphs: sse.completedParagraphs,
-        failedParagraphs: [],
-        totalQueued:
-          sse.totalParagraphs ?? batchQuery.data?.totalParagraphs ?? 0,
-        error: sse.error,
-      };
-    }
-    return pollingQuery.data ?? null;
-  }, [
-    usingSSE,
-    sse.status,
-    sse.completedParagraphs,
-    sse.totalParagraphs,
-    sse.error,
-    pollingQuery.data,
-    batchQuery.data?.totalParagraphs,
-  ]);
+  // `jobId` rides along so the effect below can reject status from another batch.
+  const statusData: (BatchStatusResponse & { jobId: string | null }) | null =
+    useMemo(() => {
+      if (usingSSE) {
+        const mapped: BatchStatusResponse["status"] =
+          sse.status === "completed"
+            ? "completed"
+            : sse.status === "failed"
+              ? "failed"
+              : "processing";
+        return {
+          status: mapped,
+          completedParagraphs: sse.completedParagraphs,
+          failedParagraphs: [],
+          totalQueued:
+            sse.totalParagraphs ?? batchQuery.data?.totalParagraphs ?? 0,
+          error: sse.error,
+          // From the hook's STATE, not from `batchJobId`: the two differ in exactly
+          // the render where the batch changes, which is the case that matters.
+          jobId: sse.jobId,
+        };
+      }
+      // The polling query is keyed on `batchJobId`, so its data belongs to it.
+      return pollingQuery.data
+        ? { ...pollingQuery.data, jobId: batchJobId }
+        : null;
+    }, [
+      usingSSE,
+      sse.status,
+      sse.completedParagraphs,
+      sse.totalParagraphs,
+      sse.error,
+      sse.jobId,
+      pollingQuery.data,
+      batchJobId,
+      batchQuery.data?.totalParagraphs,
+    ]);
 
   // Merge newly completed paragraphs into the list.
   // Returns the merged result synchronously so callers can pass it to syncToCache.
@@ -250,6 +268,16 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
 
   useEffect(() => {
     if (!statusData) return;
+    // REJECT STATUS FROM ANOTHER JOB. Keyed on the job, not the voice: an earlier
+    // version of this gate compared a voice ref that the voice-change effect had
+    // already advanced to the new voice, so it passed in precisely the window it
+    // was meant to close. The job is the thing `statusData` actually belongs to.
+    //
+    // This also covers the ordering the voice gate could not: the seeding effect
+    // is registered before this one, so in a single commit it can adopt the new
+    // voice's cached batch and set `batchJobId` before this effect runs, while
+    // `sse` still describes the old job.
+    if (statusData.jobId !== batchJobId) return;
 
     const merged = mergeParagraphs(statusData);
     const isTerminal =
@@ -259,84 +287,52 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     // only a COUNT, so at terminal we derive indices from any position that
     // never received audio (the backend guarantees no more will arrive).
     let failed = statusData.failedParagraphs ?? [];
-    const total =
-      statusData.totalQueued || batchQuery.data?.totalParagraphs || 0;
     if (usingSSE && isTerminal) {
-      failed = paragraphsMissingAudio(
-        merged ?? mergedParagraphsRef.current ?? [],
-        total
-      );
+      const total =
+        statusData.totalQueued || batchQuery.data?.totalParagraphs || 0;
+      const source = merged ?? mergedParagraphsRef.current ?? [];
+      const derived: number[] = [];
+      for (let i = 0; i < total; i++) {
+        const p = source.find((x) => x.index === i);
+        if (!p || !p.audioUrl) derived.push(i);
+      }
+      failed = derived;
     }
+    setFailedParagraphs(failed);
 
     // Capture error message on failure
     if (statusData.status === "failed" && statusData.error) {
       setBatchError(statusData.error);
     }
 
-    if (!isTerminal) {
-      setFailedParagraphs(failed);
-      return;
-    }
-
     // Stop the subscription when the batch is done and sync final state to
-    // cache. Deliberately no invalidateQueries here: the batch endpoint is a
-    // POST that ENQUEUES generation and hands back a NEW batchJobId, so a
-    // refetch re-queues TTS instead of re-reading the finished batch.
-    const finishedBatchId = batchJobId;
-    const terminalError =
-      statusData.status === "failed" ? (statusData.error ?? null) : null;
-    setBatchJobId(null);
-
-    if (merged) {
-      syncToCache(merged, failed, terminalError);
+    // cache. Deliberately no invalidateQueries here: a stale "failed" verdict
+    // (a late SSE event landing after terminal leaves an index looking
+    // audio-less) is NOT corrected by refetching, because the batch endpoint is
+    // a POST that ENQUEUES generation and hands back a NEW batchJobId — a
+    // refetch re-queues TTS and starts another batch rather than re-reading the
+    // finished one, and the new id defeats any id-keyed loop guard.
+    // `effectiveFailedParagraphs` below is what clears the stale list: it drops
+    // any index that now has audio, whether it arrived late, from a retry, or
+    // from the query cache.
+    if (isTerminal) {
+      setBatchJobId(null);
+      if (merged) {
+        syncToCache(
+          merged,
+          failed,
+          statusData.status === "failed" ? (statusData.error ?? null) : null
+        );
+      }
     }
-
-    // The stream does not replay events sent before it opened, so a paragraph
-    // that finished before the subscription looks failed here. Re-read the
-    // finished batch once from the status endpoint (a GET) before reporting.
-    if (usingSSE && failed.length > 0 && finishedBatchId) {
-      const reconcileId = ++terminalReconcileRef.current;
-      fetchBatchStatus(finishedBatchId)
-        .then((status) => status.completedParagraphs)
-        .catch((err) => {
-          audioLogger.warn(`batch status reconcile failed:`, err);
-          return [];
-        })
-        .then((recovered) => {
-          if (reconcileId !== terminalReconcileRef.current) return;
-          const reconciled = applyRecoveredAudio(
-            mergedParagraphsRef.current ?? merged ?? [],
-            recovered
-          );
-          const stillFailed = paragraphsMissingAudio(reconciled, total);
-          mergedParagraphsRef.current = reconciled;
-          setMergedParagraphs(reconciled);
-          setFailedParagraphs(failed);
-          syncToCache(
-            reconciled,
-            stillFailed,
-            stillFailed.length > 0 ? terminalError : null
-          );
-        });
-      return;
-    }
-
-    setFailedParagraphs(failed);
   }, [
     statusData,
     usingSSE,
     mergeParagraphs,
     syncToCache,
-    batchQuery.data?.totalParagraphs,
     batchJobId,
+    batchQuery.data?.totalParagraphs,
   ]);
-
-  useEffect(() => {
-    const reconcile = terminalReconcileRef;
-    return () => {
-      reconcile.current++;
-    };
-  }, [voiceId]);
 
   // Stop polling only on terminal errors (404 = expired batch)
   // Transient failures (5xx, network) are retried by TanStack Query
@@ -352,7 +348,6 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   }, [pollingQuery.isError, pollingQuery.error]);
 
   const retryFailed = useCallback(() => {
-    terminalReconcileRef.current++;
     setFailedParagraphs([]);
     setBatchError(null);
     setMergedParagraphs(null);
@@ -410,11 +405,17 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     // A job-level failure reports no indices at all ({status: "failed", error,
     // failedParagraphs: []}); keying on `effectiveFailedParagraphs` alone would
     // hide it, leaving the user with no message and no Retry.
+    // Sanitised here rather than at each setter: `batchError` is fed from the
+    // SSE `failed` payload, the polled status body AND the query cache, and
+    // this is the single point every one of them passes through on its way to
+    // the banner in StoryContentContainer.
     batchError:
       hasResolvedAllFailures || !batchError
         ? null
-        : sanitizeUserFacingMessage(batchError),
-    initialError: batchQuery.error?.message ?? null,
+        : sanitizeUserFacingMessage(batchError, "Audio generation failed."),
+    initialError: batchQuery.error
+      ? getUserFacingError(batchQuery.error)
+      : null,
     // 403 = access denial (e.g. premium voice) — callers can recover by
     // switching to an accessible voice instead of showing a dead-end error.
     isAccessDenied:
@@ -423,45 +424,6 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
 };
 
 export default useBatchStoryAudio;
-
-const paragraphsMissingAudio = (
-  paragraphs: BatchParagraph[],
-  total: number
-): number[] => {
-  const missing: number[] = [];
-  for (let i = 0; i < total; i++) {
-    if (!paragraphs.find((p) => p.index === i)?.audioUrl) missing.push(i);
-  }
-  return missing;
-};
-
-const applyRecoveredAudio = (
-  retained: BatchParagraph[],
-  incoming: Array<{ index: number; audioUrl: string | null; text?: string }>
-): BatchParagraph[] => {
-  const byIndex = new Map(retained.map((p) => [p.index, p]));
-  let changed = false;
-  for (const fresh of incoming) {
-    const existing = byIndex.get(fresh.index);
-    if (!existing) {
-      byIndex.set(fresh.index, {
-        index: fresh.index,
-        text: fresh.text ?? "",
-        audioUrl: fresh.audioUrl,
-      });
-      changed = true;
-      continue;
-    }
-    const audioUrl = existing.audioUrl || fresh.audioUrl;
-    const text = existing.text || fresh.text || "";
-    if (audioUrl !== existing.audioUrl || text !== existing.text) {
-      byIndex.set(fresh.index, { ...existing, audioUrl, text });
-      changed = true;
-    }
-  }
-  if (!changed) return retained;
-  return [...byIndex.values()].sort((a, b) => a.index - b.index);
-};
 
 const fetchBatchAudio = async (storyId: string, voiceId: string) => {
   try {
