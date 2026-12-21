@@ -62,13 +62,15 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   }, [mergedParagraphs]);
 
   const prevVoiceRef = useRef<string | null>(voiceId);
+  const prevStoryRef = useRef<string>(storyId);
   const lastInitializedBatchIdRef = useRef<string | null>(null);
   const lastDataUpdatedAtRef = useRef<number>(0);
 
-  // Reset state when voice changes
+  // Reset state when the story or voice changes
   useEffect(() => {
-    if (voiceId !== prevVoiceRef.current) {
+    if (voiceId !== prevVoiceRef.current || storyId !== prevStoryRef.current) {
       prevVoiceRef.current = voiceId;
+      prevStoryRef.current = storyId;
       setBatchJobId(null);
       setMergedParagraphs(null);
       setFailedParagraphs([]);
@@ -85,7 +87,7 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
       lastInitializedBatchIdRef.current = null;
       lastDataUpdatedAtRef.current = 0;
     }
-  }, [voiceId]);
+  }, [storyId, voiceId]);
 
   // Phase 1: Initial batch fetch
   const batchQuery = useQuery({
