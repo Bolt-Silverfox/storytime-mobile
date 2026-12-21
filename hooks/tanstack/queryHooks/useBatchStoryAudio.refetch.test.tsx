@@ -279,3 +279,36 @@ describe("useBatchStoryAudio voice switch", () => {
     expect(hook.result.current.isStillGenerating).toBe(false);
   });
 });
+
+describe("useBatchStoryAudio batch refetch while the batch is running", () => {
+  it("keeps recovered audio when the status merge reruns in the same commit", async () => {
+    mockSseByJob.set("batch-1", {
+      status: "processing",
+      completedParagraphs: [],
+      totalParagraphs: 3,
+      sseFailed: false,
+      jobId: "batch-1",
+    });
+    const hook = await renderBatchHook();
+    expect(hook.result.current.isStillGenerating).toBe(true);
+    batchResponses = [
+      response(
+        [
+          paragraph(0, "first-0.mp3"),
+          paragraph(1, null),
+          paragraph(2, "server-2.mp3"),
+        ],
+        "batch-1"
+      ),
+    ];
+
+    await hook.refetch();
+
+    expect(audioUrls(hook.result.current.data?.paragraphs)).toEqual([
+      "first-0.mp3",
+      null,
+      "server-2.mp3",
+    ]);
+    expect(hook.result.current.isStillGenerating).toBe(true);
+  });
+});

@@ -127,10 +127,15 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
         setBatchError(cached._batchError ?? null);
       } else {
         lastDataUpdatedAtRef.current = batchQuery.dataUpdatedAt;
-        const refetched = batchQuery.data.paragraphs;
-        setMergedParagraphs((prev) =>
-          prev ? applyRecoveredAudio(prev, refetched) : prev
-        );
+        const prev = mergedParagraphsRef.current;
+        if (prev) {
+          const recovered = applyRecoveredAudio(
+            prev,
+            batchQuery.data.paragraphs
+          );
+          mergedParagraphsRef.current = recovered;
+          setMergedParagraphs(recovered);
+        }
       }
     }
     // `voiceId` is a dependency because the effect records it on the ref above.
