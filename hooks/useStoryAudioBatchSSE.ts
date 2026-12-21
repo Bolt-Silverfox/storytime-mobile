@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import EventSource from "react-native-sse";
 import { BASE_URL } from "../constants";
 import { secureTokenStorage } from "../utils/secureTokenStorage";
@@ -71,8 +71,6 @@ const useStoryAudioBatchSSE = (
   const [sseFailed, setSseFailed] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
 
-  const cancelledRef = useRef(false);
-
   useEffect(() => {
     // Reset per-batch state BEFORE the null guard. The caller clears
     // `batchJobId` the moment a batch reaches terminal, so resetting after the
@@ -92,13 +90,13 @@ const useStoryAudioBatchSSE = (
 
     if (!batchJobId) return;
 
-    cancelledRef.current = false;
+    let cancelled = false;
 
     let es: EventSource<JobEventName> | null = null;
 
     const connect = async () => {
       const token = await secureTokenStorage.getAccessToken();
-      if (cancelledRef.current) return;
+      if (cancelled) return;
 
       if (!token) {
         setSseFailed(true);
@@ -174,12 +172,13 @@ const useStoryAudioBatchSSE = (
     };
 
     connect().catch((err) => {
+      if (cancelled) return;
       audioLogger.warn("Batch audio SSE setup failed:", err);
       setSseFailed(true);
     });
 
     return () => {
-      cancelledRef.current = true;
+      cancelled = true;
       es?.removeAllEventListeners();
       es?.close();
     };
