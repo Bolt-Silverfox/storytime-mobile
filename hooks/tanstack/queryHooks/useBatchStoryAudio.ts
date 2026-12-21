@@ -348,10 +348,11 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
       const lower = message.toLowerCase();
       const isTerminal = lower.includes("404") || lower.includes("not found");
       if (isTerminal) {
-        setBatchJobId(null);
+        const polledJobId = batchJobId;
+        setBatchJobId((current) => (current === polledJobId ? null : current));
       }
     }
-  }, [pollingQuery.isError, pollingQuery.error]);
+  }, [pollingQuery.isError, pollingQuery.error, batchJobId]);
 
   const retryFailed = useCallback(() => {
     setFailedParagraphs([]);

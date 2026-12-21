@@ -93,6 +93,18 @@ const settle = async () => {
   }
 };
 
+let statusReplies: Record<string, () => Promise<Response>> = {};
+
+const notFound = () =>
+  ({ ok: false, status: 404, statusText: "Not Found" }) as unknown as Response;
+
+const pollingSse = (jobId: string) => ({
+  status: "connecting",
+  completedParagraphs: [],
+  sseFailed: true,
+  jobId,
+});
+
 let mounted: ReturnType<typeof TestRenderer.create>[] = [];
 let client: QueryClient;
 
@@ -132,6 +144,13 @@ const renderReader = async () => {
   return {
     result,
     renders,
+    openStoryWhile: async (storyId: string, during: () => Promise<void>) => {
+      await act(async () => {
+        await during();
+        renderer.update(tree(storyId));
+      });
+      await settle();
+    },
     openStory: async (storyId: string, voiceId = "voice-1") => {
       await act(async () => renderer.update(tree(storyId, voiceId)));
       await settle();
@@ -154,7 +173,27 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   mockSseByJob.clear();
   mockedApiFetch.mockReset();
-  mockedApiFetch.mockImplementation(async (_url, init) => {
+  statusReplies = {};
+  mockedApiFetch.mockImplementation(async (url, init) => {
+    const statusJob = String(url).split("/batch/status/")[1];
+    if (statusJob) {
+      return (
+        statusReplies[statusJob]?.() ??
+        ({
+          ok: true,
+          json: async () => ({
+            success: true,
+            message: "ok",
+            data: {
+              status: "processing",
+              completedParagraphs: [],
+              failedParagraphs: [],
+              totalQueued: 3,
+            },
+          }),
+        } as unknown as Response)
+      );
+    }
     const { storyId } = JSON.parse(String(init?.body));
     return {
       ok: true,
@@ -270,5 +309,43 @@ describe("useBatchStoryAudio first render after a switch", () => {
 
     const first = firstRenderOf(reader.renders, "story-b", "voice-1");
     expect(first?.isStillGenerating).toBe(false);
+  });
+});
+
+describe("useBatchStoryAudio when status polling reports an expired batch", () => {
+  const statusCallsFor = (jobId: string) =>
+    mockedApiFetch.mock.calls.filter(([url]) =>
+      String(url).endsWith(`/batch/status/${jobId}`)
+    );
+
+  it("stops tracking the batch the 404 belongs to", async () => {
+    mockSseByJob.set("batch-a", pollingSse("batch-a"));
+    statusReplies["batch-a"] = async () => notFound();
+
+    const reader = await renderReader();
+
+    expect(statusCallsFor("batch-a")).toHaveLength(1);
+    expect(reader.result.current.isStillGenerating).toBe(false);
+  });
+
+  it("keeps the next story's batch when the 404 lands in the same commit as the switch", async () => {
+    mockSseByJob.set("batch-a", pollingSse("batch-a"));
+    mockSseByJob.set("batch-b", pollingSse("batch-b"));
+    let failStatus!: () => void;
+    statusReplies["batch-a"] = () =>
+      new Promise<Response>((resolve) => {
+        failStatus = () => resolve(notFound());
+      });
+    const reader = await renderReader();
+    expect(reader.result.current.isStillGenerating).toBe(true);
+    cacheBatch("story-b", "voice-1", { ...storyB, batchJobId: "batch-b" });
+
+    await reader.openStoryWhile("story-b", async () => {
+      failStatus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(reader.result.current.isStillGenerating).toBe(true);
+    expect(statusCallsFor("batch-b").length).toBeGreaterThan(0);
   });
 });
