@@ -508,9 +508,16 @@ const EXEMPTIONS: Exemption[] = [
   ),
   ex(
     "components/modals/RateUsModal.tsx",
-    "text-style-no-colour",
-    "styles.emoji",
-    "emoji glyph, colour-independent",
+    "color-prop",
+    'color="#ECC607"',
+    "gold star accent, bright enough on both surfaces",
+    1
+  ),
+  ex(
+    "components/modals/RateUsModal.tsx",
+    "border-color-style",
+    'borderColor: "#ECC607"',
+    "gold ring around the star accent, bright enough on both surfaces",
     1
   ),
   ex(

@@ -42,6 +42,7 @@ import {
   IOS_CLIENT_ID,
   WEB_CLIENT_ID,
 } from "../constants";
+import { sanitizeUserFacingMessage } from "../utils/errorMessages";
 import * as Application from "expo-application";
 import {
   GoogleSignin,
@@ -629,6 +630,11 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     password,
     setErrorCb,
   }) => {
+    // Clear any previous failure up front. Clearing only after the request
+    // meant a corrected address still sat under the old "Invalid Email",
+    // making a valid form look rejected.
+    setErrorCb("");
+
     if (!emailRegex.test(email)) {
       setErrorCb("Invalid Email");
       return;
@@ -643,7 +649,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     >(() => auth.login(email, password));
     setErrorCb("");
     if (!loginData.success) {
-      setErrorCb(loginData.message);
+      setErrorCb(sanitizeUserFacingMessage(loginData.message));
       return;
     }
     await exitGuestMode();
@@ -673,7 +679,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       }>
     >(() => auth.signup({ email, password, fullName, role: "parent" }));
     if (!signupData.success) {
-      setErrorCb(signupData.message);
+      setErrorCb(sanitizeUserFacingMessage(signupData.message));
       return;
     }
     await secureTokenStorage.setTokens(
@@ -701,7 +707,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       auth.verifyEmail(token)
     );
     if (!verifyEmailData.success) {
-      setErrorCb(verifyEmailData.message);
+      setErrorCb(sanitizeUserFacingMessage(verifyEmailData.message));
       return;
     }
     onSuccess();
@@ -718,7 +724,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         auth.resendVerificationEmail(email)
       );
       if (!resendData.success) {
-        setErrorCb(resendData.message);
+        setErrorCb(sanitizeUserFacingMessage(resendData.message));
         return resendData;
       }
       return resendData;
