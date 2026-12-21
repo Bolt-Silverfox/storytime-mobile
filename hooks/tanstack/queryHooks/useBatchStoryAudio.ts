@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import apiFetch, { ApiError } from "../../../apiFetch";
 import { BASE_URL } from "../../../constants";
 import { QueryResponse } from "../../../types";
+import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
 import { getErrorMessage } from "../../../utils/utils";
 import { audioLogger } from "../../../utils/logger";
 import useStoryAudioBatchSSE from "../../useStoryAudioBatchSSE";
@@ -60,6 +61,7 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   const prevVoiceRef = useRef<string | null>(voiceId);
   const lastInitializedBatchIdRef = useRef<string | null>(null);
   const lastDataUpdatedAtRef = useRef<number>(0);
+  const terminalReconcileRef = useRef(0);
 
   // Reset state when voice changes
   useEffect(() => {
@@ -102,6 +104,7 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
         (newJobId && newJobId !== lastInitializedBatchIdRef.current)
       ) {
         lastDataUpdatedAtRef.current = batchQuery.dataUpdatedAt;
+        terminalReconcileRef.current++;
         setMergedParagraphs(batchQuery.data.paragraphs);
         setBatchJobId(newJobId);
         lastInitializedBatchIdRef.current = newJobId;
@@ -111,6 +114,12 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
           cached._failedParagraphs?.length ? cached._failedParagraphs : []
         );
         setBatchError(cached._batchError ?? null);
+      } else {
+        lastDataUpdatedAtRef.current = batchQuery.dataUpdatedAt;
+        const refetched = batchQuery.data.paragraphs;
+        setMergedParagraphs((prev) =>
+          prev ? applyRecoveredAudio(prev, refetched) : prev
+        );
       }
     }
   }, [batchQuery.data, batchQuery.dataUpdatedAt, mergedParagraphs]);
@@ -250,43 +259,67 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     // only a COUNT, so at terminal we derive indices from any position that
     // never received audio (the backend guarantees no more will arrive).
     let failed = statusData.failedParagraphs ?? [];
+    const total =
+      statusData.totalQueued || batchQuery.data?.totalParagraphs || 0;
     if (usingSSE && isTerminal) {
-      const total =
-        statusData.totalQueued || batchQuery.data?.totalParagraphs || 0;
-      const source = merged ?? mergedParagraphsRef.current ?? [];
-      const derived: number[] = [];
-      for (let i = 0; i < total; i++) {
-        const p = source.find((x) => x.index === i);
-        if (!p || !p.audioUrl) derived.push(i);
-      }
-      failed = derived;
+      failed = paragraphsMissingAudio(
+        merged ?? mergedParagraphsRef.current ?? [],
+        total
+      );
     }
-    setFailedParagraphs(failed);
 
     // Capture error message on failure
     if (statusData.status === "failed" && statusData.error) {
       setBatchError(statusData.error);
     }
 
+    if (!isTerminal) {
+      setFailedParagraphs(failed);
+      return;
+    }
+
     // Stop the subscription when the batch is done and sync final state to
-    // cache. Deliberately no invalidateQueries here: a stale "failed" verdict
-    // (a late SSE event landing after terminal leaves an index looking
-    // audio-less) is NOT corrected by refetching, because the batch endpoint is
-    // a POST that ENQUEUES generation and hands back a NEW batchJobId — a
-    // refetch re-queues TTS and starts another batch rather than re-reading the
-    // finished one, and the new id defeats any id-keyed loop guard.
-    // `effectiveFailedParagraphs` below is what clears the stale list: it drops
-    // any index that now has audio, whether it arrived late, from a retry, or
-    // from the query cache.
-    if (isTerminal) {
-      setBatchJobId(null);
-      if (merged) {
-        syncToCache(
-          merged,
-          failed,
-          statusData.status === "failed" ? (statusData.error ?? null) : null
-        );
-      }
+    // cache. Deliberately no invalidateQueries here: the batch endpoint is a
+    // POST that ENQUEUES generation and hands back a NEW batchJobId, so a
+    // refetch re-queues TTS instead of re-reading the finished batch.
+    const finishedBatchId = batchJobId;
+    const terminalError =
+      statusData.status === "failed" ? (statusData.error ?? null) : null;
+    setBatchJobId(null);
+
+    // The stream does not replay events sent before it opened, so a paragraph
+    // that finished before the subscription looks failed here. Re-read the
+    // finished batch once from the status endpoint (a GET) before reporting.
+    if (usingSSE && failed.length > 0 && finishedBatchId) {
+      const reconcileId = ++terminalReconcileRef.current;
+      fetchBatchStatus(finishedBatchId)
+        .then((status) => status.completedParagraphs)
+        .catch((err) => {
+          audioLogger.warn(`batch status reconcile failed:`, err);
+          return [];
+        })
+        .then((recovered) => {
+          if (reconcileId !== terminalReconcileRef.current) return;
+          const reconciled = applyRecoveredAudio(
+            mergedParagraphsRef.current ?? merged ?? [],
+            recovered
+          );
+          const stillFailed = paragraphsMissingAudio(reconciled, total);
+          mergedParagraphsRef.current = reconciled;
+          setMergedParagraphs(reconciled);
+          setFailedParagraphs(failed);
+          syncToCache(
+            reconciled,
+            stillFailed,
+            stillFailed.length > 0 ? terminalError : null
+          );
+        });
+      return;
+    }
+
+    setFailedParagraphs(failed);
+    if (merged) {
+      syncToCache(merged, failed, terminalError);
     }
   }, [
     statusData,
@@ -294,7 +327,15 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     mergeParagraphs,
     syncToCache,
     batchQuery.data?.totalParagraphs,
+    batchJobId,
   ]);
+
+  useEffect(() => {
+    const reconcile = terminalReconcileRef;
+    return () => {
+      reconcile.current++;
+    };
+  }, [voiceId]);
 
   // Stop polling only on terminal errors (404 = expired batch)
   // Transient failures (5xx, network) are retried by TanStack Query
@@ -310,6 +351,7 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   }, [pollingQuery.isError, pollingQuery.error]);
 
   const retryFailed = useCallback(() => {
+    terminalReconcileRef.current++;
     setFailedParagraphs([]);
     setBatchError(null);
     setMergedParagraphs(null);
@@ -367,7 +409,10 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     // A job-level failure reports no indices at all ({status: "failed", error,
     // failedParagraphs: []}); keying on `effectiveFailedParagraphs` alone would
     // hide it, leaving the user with no message and no Retry.
-    batchError: hasResolvedAllFailures ? null : batchError,
+    batchError:
+      hasResolvedAllFailures || !batchError
+        ? null
+        : sanitizeUserFacingMessage(batchError),
     initialError: batchQuery.error?.message ?? null,
     // 403 = access denial (e.g. premium voice) — callers can recover by
     // switching to an accessible voice instead of showing a dead-end error.
@@ -377,6 +422,45 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
 };
 
 export default useBatchStoryAudio;
+
+const paragraphsMissingAudio = (
+  paragraphs: BatchParagraph[],
+  total: number
+): number[] => {
+  const missing: number[] = [];
+  for (let i = 0; i < total; i++) {
+    if (!paragraphs.find((p) => p.index === i)?.audioUrl) missing.push(i);
+  }
+  return missing;
+};
+
+const applyRecoveredAudio = (
+  retained: BatchParagraph[],
+  incoming: Array<{ index: number; audioUrl: string | null; text?: string }>
+): BatchParagraph[] => {
+  const byIndex = new Map(retained.map((p) => [p.index, p]));
+  let changed = false;
+  for (const fresh of incoming) {
+    const existing = byIndex.get(fresh.index);
+    if (!existing) {
+      byIndex.set(fresh.index, {
+        index: fresh.index,
+        text: fresh.text ?? "",
+        audioUrl: fresh.audioUrl,
+      });
+      changed = true;
+      continue;
+    }
+    const audioUrl = existing.audioUrl || fresh.audioUrl;
+    const text = existing.text || fresh.text || "";
+    if (audioUrl !== existing.audioUrl || text !== existing.text) {
+      byIndex.set(fresh.index, { ...existing, audioUrl, text });
+      changed = true;
+    }
+  }
+  if (!changed) return retained;
+  return [...byIndex.values()].sort((a, b) => a.index - b.index);
+};
 
 const fetchBatchAudio = async (storyId: string, voiceId: string) => {
   try {
