@@ -96,17 +96,31 @@ const settle = async () => {
 let mounted: ReturnType<typeof TestRenderer.create>[] = [];
 let client: QueryClient;
 
+type Render = {
+  storyId: string;
+  voiceId: string;
+  result: ReturnType<typeof useBatchStoryAudio>;
+};
+
 const renderReader = async () => {
   const result = {
     current: undefined as unknown as ReturnType<typeof useBatchStoryAudio>,
   };
-  const Probe = ({ storyId }: { storyId: string }) => {
-    result.current = useBatchStoryAudio(storyId, "voice-1");
+  const renders: Render[] = [];
+  const Probe = ({
+    storyId,
+    voiceId,
+  }: {
+    storyId: string;
+    voiceId: string;
+  }) => {
+    result.current = useBatchStoryAudio(storyId, voiceId);
+    renders.push({ storyId, voiceId, result: result.current });
     return null;
   };
-  const tree = (storyId: string) => (
+  const tree = (storyId: string, voiceId = "voice-1") => (
     <QueryClientProvider client={client}>
-      <Probe storyId={storyId} />
+      <Probe storyId={storyId} voiceId={voiceId} />
     </QueryClientProvider>
   );
   let renderer!: ReturnType<typeof TestRenderer.create>;
@@ -117,12 +131,24 @@ const renderReader = async () => {
   await settle();
   return {
     result,
-    openStory: async (storyId: string) => {
-      await act(async () => renderer.update(tree(storyId)));
+    renders,
+    openStory: async (storyId: string, voiceId = "voice-1") => {
+      await act(async () => renderer.update(tree(storyId, voiceId)));
       await settle();
     },
   };
 };
+
+const cacheBatch = (
+  storyId: string,
+  voiceId: string,
+  data: BatchStoryAudioResponse
+) =>
+  client.setQueryData(["batchStoryAudio", storyId, voiceId], {
+    success: true,
+    message: "ok",
+    data,
+  });
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -187,5 +213,62 @@ describe("useBatchStoryAudio when the reader switches story", () => {
       "A1",
       "A2",
     ]);
+  });
+});
+
+describe("useBatchStoryAudio first render after a switch", () => {
+  const storyBMissingLast = response([
+    paragraph(0, "B0", "b-0.mp3"),
+    paragraph(1, "B1", "b-1.mp3"),
+    paragraph(2, "B2", null),
+  ]);
+
+  const firstRenderOf = (renders: Render[], storyId: string, voiceId: string) =>
+    renders.find((r) => r.storyId === storyId && r.voiceId === voiceId)?.result;
+
+  it("never shows the previous story's audio, failures or error", async () => {
+    const reader = await renderReader();
+    expect(reader.result.current.failedParagraphs).toEqual([2]);
+    cacheBatch("story-b", "voice-1", storyBMissingLast);
+
+    await reader.openStory("story-b");
+
+    const first = firstRenderOf(reader.renders, "story-b", "voice-1");
+    expect(first?.data?.paragraphs).toEqual(storyBMissingLast.paragraphs);
+    expect(first?.failedParagraphs).toEqual([]);
+    expect(first?.batchError).toBeNull();
+    expect(first?.isStillGenerating).toBe(false);
+  });
+
+  it("never shows the previous voice's audio, failures or error", async () => {
+    const reader = await renderReader();
+    expect(reader.result.current.failedParagraphs).toEqual([2]);
+    const voiceTwo = { ...storyBMissingLast, voiceId: "voice-2" };
+    cacheBatch("story-a", "voice-2", voiceTwo);
+
+    await reader.openStory("story-a", "voice-2");
+
+    const first = firstRenderOf(reader.renders, "story-a", "voice-2");
+    expect(first?.data?.paragraphs).toEqual(voiceTwo.paragraphs);
+    expect(first?.failedParagraphs).toEqual([]);
+    expect(first?.batchError).toBeNull();
+    expect(first?.isStillGenerating).toBe(false);
+  });
+
+  it("does not report the previous story's batch as still generating", async () => {
+    mockSseByJob.set("batch-a", {
+      status: "processing",
+      completedParagraphs: [],
+      sseFailed: false,
+      jobId: "batch-a",
+    });
+    const reader = await renderReader();
+    expect(reader.result.current.isStillGenerating).toBe(true);
+    cacheBatch("story-b", "voice-1", storyBMissingLast);
+
+    await reader.openStory("story-b");
+
+    const first = firstRenderOf(reader.renders, "story-b", "voice-1");
+    expect(first?.isStillGenerating).toBe(false);
   });
 });
