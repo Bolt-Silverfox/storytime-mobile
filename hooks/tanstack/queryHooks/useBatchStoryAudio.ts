@@ -111,6 +111,7 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     ) {
       const newJobId = batchQuery.data.batchJobId ?? null;
       if (
+        lastDataUpdatedAtRef.current === 0 ||
         mergedParagraphs === null ||
         (newJobId && newJobId !== lastInitializedBatchIdRef.current)
       ) {
@@ -124,6 +125,12 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
           cached._failedParagraphs?.length ? cached._failedParagraphs : []
         );
         setBatchError(cached._batchError ?? null);
+      } else {
+        lastDataUpdatedAtRef.current = batchQuery.dataUpdatedAt;
+        const refetched = batchQuery.data.paragraphs;
+        setMergedParagraphs((prev) =>
+          prev ? applyRecoveredAudio(prev, refetched) : prev
+        );
       }
     }
     // `voiceId` is a dependency because the effect records it on the ref above.
@@ -424,6 +431,30 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
 };
 
 export default useBatchStoryAudio;
+
+const applyRecoveredAudio = (
+  retained: BatchParagraph[],
+  refetched: BatchParagraph[]
+): BatchParagraph[] => {
+  const byIndex = new Map(retained.map((p) => [p.index, p]));
+  let changed = false;
+  for (const fresh of refetched) {
+    const existing = byIndex.get(fresh.index);
+    if (!existing) {
+      byIndex.set(fresh.index, fresh);
+      changed = true;
+      continue;
+    }
+    const audioUrl = existing.audioUrl || fresh.audioUrl;
+    const text = existing.text || fresh.text;
+    if (audioUrl !== existing.audioUrl || text !== existing.text) {
+      byIndex.set(fresh.index, { ...existing, audioUrl, text });
+      changed = true;
+    }
+  }
+  if (!changed) return retained;
+  return [...byIndex.values()].sort((a, b) => a.index - b.index);
+};
 
 const fetchBatchAudio = async (storyId: string, voiceId: string) => {
   try {
