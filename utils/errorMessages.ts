@@ -119,6 +119,8 @@ const STATUS_COPY: { test: (status: number) => boolean; copy: string }[] = [
 ];
 
 const GENERIC = "Something went wrong. Please try again.";
+export const SESSION_EXPIRED_MESSAGE =
+  "Your session has expired. Please log in again.";
 const OFFLINE =
   "You appear to be offline. Check your connection and try again.";
 
