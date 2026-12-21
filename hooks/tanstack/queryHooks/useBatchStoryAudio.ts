@@ -279,12 +279,11 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     // version of this gate compared a voice ref that the voice-change effect had
     // already advanced to the new voice, so it passed in precisely the window it
     // was meant to close. The job is the thing `statusData` actually belongs to.
-    //
-    // This also covers the ordering the voice gate could not: the seeding effect
-    // is registered before this one, so in a single commit it can adopt the new
-    // voice's cached batch and set `batchJobId` before this effect runs, while
-    // `sse` still describes the old job.
-    if (statusData.jobId !== batchJobId) return;
+    if (
+      statusData.jobId !== batchJobId ||
+      statusData.jobId !== lastInitializedBatchIdRef.current
+    )
+      return;
 
     const merged = mergeParagraphs(statusData);
     const isTerminal =
