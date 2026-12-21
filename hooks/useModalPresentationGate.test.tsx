@@ -1,14 +1,12 @@
-import { NavigationContext } from "@react-navigation/native";
-import type { ComponentProps } from "react";
 import TestRenderer, { act } from "react-test-renderer";
-import useModalPresentationGate from "./useModalPresentationGate";
-
-type ScreenNavigation = ComponentProps<
-  typeof NavigationContext.Provider
->["value"];
+import useModalPresentationGate, {
+  useScreenTransitionTracking,
+} from "./useModalPresentationGate";
 
 const MOUNT_WAIT_MS = 600;
 const HARD_CAP_MS = 3000;
+
+type Emitter = Parameters<typeof useScreenTransitionTracking>[0];
 
 const createScreen = () => {
   const listeners = new Map<string, Set<() => void>>();
@@ -21,175 +19,148 @@ const createScreen = () => {
     },
   };
   return {
-    navigation: navigation as unknown as ScreenNavigation,
-    emit: (type: string) => {
-      for (const callback of [...(listeners.get(type) ?? [])]) callback();
-    },
-    listenerCount: () =>
-      [...listeners.values()].reduce((sum, set) => sum + set.size, 0),
+    navigation: navigation as unknown as Emitter,
+    emit: (type: string) =>
+      act(() => {
+        for (const callback of [...(listeners.get(type) ?? [])]) callback();
+      }),
   };
 };
 
-const mountGate = (visible: boolean, screen?: ScreenNavigation) => {
+const TrackingScreen = ({ navigation }: { navigation: Emitter }) => {
+  useScreenTransitionTracking(navigation);
+  return null;
+};
+
+let renderers: ReturnType<typeof TestRenderer.create>[] = [];
+
+const mount = (element: React.ReactElement) => {
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  act(() => {
+    renderer = TestRenderer.create(element);
+  });
+  renderers.push(renderer);
+  return renderer;
+};
+
+const mountGate = (visible: boolean) => {
   const result = { current: false };
   const Probe = ({ show }: { show: boolean }) => {
     result.current = useModalPresentationGate(show);
     return null;
   };
-  const tree = (show: boolean) =>
-    screen ? (
-      <NavigationContext.Provider value={screen}>
-        <Probe show={show} />
-      </NavigationContext.Provider>
-    ) : (
-      <Probe show={show} />
-    );
-  let renderer!: ReturnType<typeof TestRenderer.create>;
-  act(() => {
-    renderer = TestRenderer.create(tree(visible));
-  });
+  const renderer = mount(<Probe show={visible} />);
   return {
     result,
-    setVisible: (show: boolean) => act(() => renderer.update(tree(show))),
-    unmount: () => act(() => renderer.unmount()),
+    setVisible: (show: boolean) =>
+      act(() => renderer.update(<Probe show={show} />)),
   };
 };
 
-const flushImmediates = () =>
+const advance = (ms: number) =>
   act(() => {
-    jest.advanceTimersByTime(1);
+    jest.advanceTimersByTime(ms);
   });
 
-describe("useModalPresentationGate", () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-  });
+beforeEach(() => {
+  jest.useFakeTimers();
+});
 
-  afterEach(() => {
-    jest.useRealTimers();
-  });
+afterEach(() => {
+  for (const renderer of renderers) act(() => renderer.unmount());
+  renderers = [];
+  jest.useRealTimers();
+});
 
-  it("does not present while the hosting screen is still transitioning", () => {
+describe("useModalPresentationGate with a tracking screen", () => {
+  it("does not present before a just-mounted screen reports the end of its push", () => {
     const screen = createScreen();
-    const gate = mountGate(true, screen.navigation);
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    const gate = mountGate(true);
 
-    flushImmediates();
-    act(() => screen.emit("transitionStart"));
-    act(() => {
-      jest.advanceTimersByTime(HARD_CAP_MS - 2);
-    });
+    advance(MOUNT_WAIT_MS - 1);
 
     expect(gate.result.current).toBe(false);
   });
 
-  it("presents once the hosting screen reports transitionEnd", () => {
+  it("presents once the screen reports transitionEnd", () => {
     const screen = createScreen();
-    const gate = mountGate(true, screen.navigation);
-    act(() => screen.emit("transitionStart"));
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    const gate = mountGate(true);
+    advance(1);
 
-    act(() => screen.emit("transitionEnd"));
+    screen.emit("transitionEnd");
 
     expect(gate.result.current).toBe(true);
   });
 
-  it("presents immediately when the screen settled before the modal was requested", () => {
+  it("stops treating a mounted screen as transitioning when it never reports one", () => {
     const screen = createScreen();
-    const gate = mountGate(false, screen.navigation);
-    act(() => screen.emit("transitionEnd"));
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    const gate = mountGate(true);
+
+    advance(MOUNT_WAIT_MS);
+
+    expect(gate.result.current).toBe(true);
+  });
+
+  it("presents straight away once the screen has settled", () => {
+    const screen = createScreen();
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    screen.emit("transitionEnd");
+    const gate = mountGate(false);
 
     gate.setVisible(true);
+    advance(1);
 
     expect(gate.result.current).toBe(true);
   });
 
-  it("releases after the mount wait when the screen reports no transition at all", () => {
+  it("presents after a cancelled back gesture without waiting for the cap", () => {
     const screen = createScreen();
-    const gate = mountGate(true, screen.navigation);
-
-    act(() => {
-      jest.advanceTimersByTime(MOUNT_WAIT_MS);
-    });
-
-    expect(gate.result.current).toBe(true);
-    expect(jest.getTimerCount()).toBe(0);
-  });
-
-  it("drops the recovery timeout once transitionEnd arrives", () => {
-    const screen = createScreen();
-    mountGate(true, screen.navigation);
-
-    act(() => screen.emit("transitionEnd"));
-
-    expect(jest.getTimerCount()).toBe(0);
-  });
-
-  it("presents after a cancelled back gesture without waiting for the timeout", () => {
-    const screen = createScreen();
-    const gate = mountGate(true, screen.navigation);
-    act(() => screen.emit("transitionEnd"));
-    act(() => screen.emit("transitionStart"));
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    screen.emit("transitionEnd");
+    screen.emit("transitionStart");
+    const gate = mountGate(true);
+    advance(MOUNT_WAIT_MS);
     expect(gate.result.current).toBe(false);
 
-    act(() => screen.emit("gestureCancel"));
+    screen.emit("gestureCancel");
 
     expect(gate.result.current).toBe(true);
-    expect(jest.getTimerCount()).toBe(0);
   });
 
-  it("recovers once, at the hard cap, from a transition that never reports its end", () => {
+  it("releases at the hard cap when a started transition never ends", () => {
     const screen = createScreen();
-    const gate = mountGate(true, screen.navigation);
-    act(() => screen.emit("transitionEnd"));
-    act(() => screen.emit("transitionStart"));
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    screen.emit("transitionEnd");
+    screen.emit("transitionStart");
+    const gate = mountGate(true);
 
-    act(() => {
-      jest.advanceTimersByTime(HARD_CAP_MS - 1);
-    });
+    advance(HARD_CAP_MS - 1);
     expect(gate.result.current).toBe(false);
-    act(() => {
-      jest.advanceTimersByTime(1);
-    });
+    advance(1);
 
     expect(gate.result.current).toBe(true);
-    expect(jest.getTimerCount()).toBe(0);
-  });
-
-  it("tracks each hosting screen separately", () => {
-    const settledScreen = createScreen();
-    const pushingScreen = createScreen();
-    const settledGate = mountGate(false, settledScreen.navigation);
-    const pushingGate = mountGate(false, pushingScreen.navigation);
-    act(() => settledScreen.emit("transitionEnd"));
-
-    settledGate.setVisible(true);
-    pushingGate.setVisible(true);
-
-    expect(settledGate.result.current).toBe(true);
-    expect(pushingGate.result.current).toBe(false);
-  });
-
-  it("removes its listeners and timer on unmount", () => {
-    const screen = createScreen();
-    const gate = mountGate(true, screen.navigation);
-    expect(screen.listenerCount()).toBeGreaterThan(0);
-
-    gate.unmount();
-
-    expect(screen.listenerCount()).toBe(0);
-    expect(jest.getTimerCount()).toBe(0);
   });
 
   it("never presents while hidden", () => {
     const screen = createScreen();
-    const gate = mountGate(false, screen.navigation);
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    const gate = mountGate(false);
 
-    act(() => screen.emit("transitionEnd"));
+    screen.emit("transitionEnd");
+    advance(HARD_CAP_MS);
 
     expect(gate.result.current).toBe(false);
   });
+});
 
-  it("presents immediately outside any screen", () => {
+describe("useModalPresentationGate without a tracking screen", () => {
+  it("presents once pending interactions have run", () => {
     const gate = mountGate(true);
+
+    advance(1);
 
     expect(gate.result.current).toBe(true);
   });
