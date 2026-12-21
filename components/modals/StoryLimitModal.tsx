@@ -53,7 +53,7 @@ const StoryLimitModal = ({
 
   const isDismissible = mode === "reminder";
 
-  const canPresent = useModalPresentationGate(visible, navigator);
+  const canPresent = useModalPresentationGate(visible);
 
   const handleCancel = () => {
     if (isDismissible && onClose) {
