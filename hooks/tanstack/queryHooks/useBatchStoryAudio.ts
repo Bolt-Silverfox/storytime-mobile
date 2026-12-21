@@ -287,6 +287,10 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
       statusData.status === "failed" ? (statusData.error ?? null) : null;
     setBatchJobId(null);
 
+    if (merged) {
+      syncToCache(merged, failed, terminalError);
+    }
+
     // The stream does not replay events sent before it opened, so a paragraph
     // that finished before the subscription looks failed here. Re-read the
     // finished batch once from the status endpoint (a GET) before reporting.
@@ -318,9 +322,6 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     }
 
     setFailedParagraphs(failed);
-    if (merged) {
-      syncToCache(merged, failed, terminalError);
-    }
   }, [
     statusData,
     usingSSE,

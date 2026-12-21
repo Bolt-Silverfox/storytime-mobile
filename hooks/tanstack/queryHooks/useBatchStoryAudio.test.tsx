@@ -117,26 +117,38 @@ let mounted: {
   client: QueryClient;
 }[] = [];
 
-const renderBatchHook = async () => {
-  const queryClient = new QueryClient({
+const renderBatchHook = async (
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  })
+) => {
   const result = { current: undefined as unknown as HookResult };
-  const Probe = () => {
-    result.current = useBatchStoryAudio("story-1", "voice-1");
+  const Probe = ({ voiceId }: { voiceId: string }) => {
+    result.current = useBatchStoryAudio("story-1", voiceId);
     return null;
   };
+  const tree = (voiceId: string) => (
+    <QueryClientProvider client={queryClient}>
+      <Probe voiceId={voiceId} />
+    </QueryClientProvider>
+  );
   let renderer!: ReturnType<typeof TestRenderer.create>;
   await act(async () => {
-    renderer = TestRenderer.create(
-      <QueryClientProvider client={queryClient}>
-        <Probe />
-      </QueryClientProvider>
-    );
+    renderer = TestRenderer.create(tree("voice-1"));
   });
   mounted.push({ renderer, client: queryClient });
   await settle();
-  return { result, queryClient };
+  return {
+    result,
+    queryClient,
+    setVoice: async (voiceId: string) => {
+      await act(async () => renderer.update(tree(voiceId)));
+      await settle();
+    },
+    unmount: async () => {
+      await act(async () => renderer.unmount());
+    },
+  };
 };
 
 const initialBatch = response(
@@ -163,10 +175,10 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  for (const { renderer, client } of mounted) {
+  for (const { renderer } of mounted) {
     await act(async () => renderer.unmount());
-    client.clear();
   }
+  for (const { client } of mounted) client.clear();
   mounted = [];
   jest.restoreAllMocks();
 });
@@ -329,6 +341,84 @@ describe("useBatchStoryAudio stale reconciliation", () => {
     }>(["batchStoryAudio", "story-1", "voice-1"]);
     expect(result.current.isStillGenerating).toBe(true);
     expect(cached?.data.batchJobId).toBe("batch-2");
+  });
+});
+
+describe("useBatchStoryAudio cache when reconciliation is abandoned", () => {
+  type CachedBatch = {
+    data: BatchStoryAudioResponse & { _failedParagraphs?: number[] };
+  };
+  const cachedFor = (queryClient: QueryClient, voiceId: string) =>
+    queryClient.getQueryData<CachedBatch>([
+      "batchStoryAudio",
+      "story-1",
+      voiceId,
+    ])?.data;
+  const holdStatusRead = () => {
+    let resolveStatus!: (value: Response) => void;
+    statusReply = () =>
+      new Promise<Response>((resolve) => {
+        resolveStatus = resolve;
+      });
+    return (value: Response) =>
+      act(async () => {
+        resolveStatus(value);
+      });
+  };
+
+  it("keeps the streamed audio and finishes the job in the cache when the reader unmounts mid-read", async () => {
+    const releaseStatus = holdStatusRead();
+    const first = await renderBatchHook();
+
+    await first.unmount();
+    await releaseStatus(ok(statusResponse([])));
+    await settle();
+
+    const cached = cachedFor(first.queryClient, "voice-1");
+    expect(audioUrls(cached?.paragraphs)).toEqual([
+      "first-0.mp3",
+      "sse-1.mp3",
+      null,
+    ]);
+    expect(cached?.batchJobId).toBeUndefined();
+
+    const remount = await renderBatchHook(first.queryClient);
+    expect(remount.result.current.isStillGenerating).toBe(false);
+    expect(audioUrls(remount.result.current.data?.paragraphs)).toEqual([
+      "first-0.mp3",
+      "sse-1.mp3",
+      null,
+    ]);
+    expect(batchPosts()).toHaveLength(1);
+  });
+
+  it("writes the streamed audio to the old voice's cache and leaves the new voice alone", async () => {
+    const releaseStatus = holdStatusRead();
+    const voiceTwo = response([
+      paragraph(0, "v2-0.mp3"),
+      paragraph(1, "v2-1.mp3"),
+      paragraph(2, "v2-2.mp3"),
+    ]);
+    const hook = await renderBatchHook();
+    batchResponses = [voiceTwo];
+
+    await hook.setVoice("voice-2");
+    await releaseStatus(
+      ok(statusResponse([{ index: 2, audioUrl: "status-2.mp3" }]))
+    );
+    await settle();
+
+    const oldVoice = cachedFor(hook.queryClient, "voice-1");
+    expect(audioUrls(oldVoice?.paragraphs)).toEqual([
+      "first-0.mp3",
+      "sse-1.mp3",
+      null,
+    ]);
+    expect(oldVoice?.batchJobId).toBeUndefined();
+    expect(hook.result.current.data?.paragraphs).toEqual(voiceTwo.paragraphs);
+    expect(cachedFor(hook.queryClient, "voice-2")?.paragraphs).toEqual(
+      voiceTwo.paragraphs
+    );
   });
 });
 
