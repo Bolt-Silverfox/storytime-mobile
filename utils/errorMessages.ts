@@ -1,73 +1,79 @@
 import { ApiError } from "../apiFetch";
 
-/**
- * Server strings that are written for end users and are safe to show verbatim.
- * Anything not matched here is replaced with copy of our own, so a backend
- * message intended for API clients — a missing-header contract error, a
- * provider name, a database constraint — never lands in front of a parent or
- * child.
- *
- * Matching is substring-based and case-insensitive so backend copy can be
- * reworded slightly without silently falling back to generic text.
- */
-const USER_FACING_PATTERNS: RegExp[] = [
-  // Sign-in / sign-up
-  /email not verified/i,
-  /email .*already verified/i,
-  /invalid (email|password|credentials)/i,
-  /incorrect (email|password)/i,
-  /email .*already (exists|registered|in use)/i,
-  /too many requests/i,
+const COUPON_MESSAGE =
+  /^(?:coupon is no longer valid(?: or has reached its usage limit)?|coupon or account no longer available|invalid coupon code|you have already redeemed this coupon|this coupon (?:has expired|has no valid free days|has reached its usage limit|is no longer active|is not yet valid|type cannot be redeemed here))\.?$/i;
 
-  // Password rules and reset
-  /password (must|should|needs to) (be|contain|include|have)/i,
-  /password is too (weak|short|long|common)/i,
-  /password too (weak|short|long|common)/i,
-  /passwords? do(es)? not match/i,
+const normalise = (message: string): string =>
+  message
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.!]$/, "")
+    .toLowerCase();
 
-  // Verification codes, OTPs and reset tokens
-  /\b(verification|confirmation|reset) (code|token|link)\b/i,
-  /\botps?\b/i,
-  /\b(code|token|link) (has )?expired\b/i,
-  /invalid or expired/i,
+const USER_FACING_MESSAGES = new Set(
+  [
+    "Authentication token has expired",
+    "Custom voices are available on premium plans only",
+    "Email already exists",
+    "Email already in use",
+    "Email not verified",
+    "Email not verified. Please check your inbox",
+    "Free users cannot change their voice after selecting one. Upgrade to premium to unlock all voices",
+    "Incorrect PIN",
+    "Incorrect PIN or no PIN set",
+    "Invalid OTP",
+    "Invalid OTP or PIN mismatch",
+    "Invalid credentials",
+    "Invalid email format",
+    "Invalid email or password",
+    "Invalid email, try again",
+    "Invalid or expired OTP",
+    "Invalid or expired guest session",
+    "Invalid or expired token",
+    "Invalid password",
+    "Invalid password reset link",
+    "Invalid reset token",
+    "Invalid verification token",
+    "New PIN and confirmation do not match",
+    "New PIN cannot be the same as old PIN",
+    "OTP has expired. Please request a new one",
+    "OTP is required",
+    "OTP must be exactly 6 digits",
+    "PIN must be exactly 6 digits",
+    "Password is too long (max 32 characters)",
+    "Password must be at least 8 characters long and contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 symbol",
+    "Reset token has expired",
+    "Reset token is required",
+    "Session invalid or expired",
+    "Story limit reached",
+    "Story limit reached. Upgrade to premium for unlimited access",
+    "The verification code has expired",
+    "Too many requests",
+    "Too many requests. Please wait a moment and try again",
+    "Unauthorized - invalid or expired guest session",
+    "Upgrade to premium to switch voices",
+    "User with this email already exists",
+    "You do not have access to this voice. Upgrade to premium to unlock all voices",
+    "You have reached your story limit. Sign up to continue reading",
+    "You have reached your story limit. Upgrade to premium for unlimited stories",
+    "You have used all your free stories",
+    "You've already selected a voice. Upgrade to premium to switch voices",
+    "You've made too many requests. Please wait a moment and try again",
+    "You've made too many requests. Please wait a moment and try again, or upgrade to premium for higher limits",
+    "Your subscription has expired",
+  ].map(normalise)
+);
 
-  // In-app PIN
-  /\b(incorrect|invalid|expired|current|new|old|confirm) pin\b/i,
-  /\bpins? (do(es)? not match|is incorrect|is invalid|has expired|must be)\b/i,
-
-  // Entitlements. `subscription` alone is too broad — it also appears in
-  // plumbing failures like "Failed to fetch subscription from RevenueCat: 500",
-  // which must never reach a parent. Require entitlement wording alongside it.
-  /free stor(y|ies)/i,
-  /\bsubscription\b[^.]*\b(required|expired|inactive|cancell?ed|renew|not active|no longer active)\b/i,
-  /\b(requires?|needs?|need) (an? )?(active )?subscription\b/i,
-  /upgrade to premium/i,
-  /story (limit|quota)/i,
-
-  // Coupons are an EXACT closed set, not a pattern guess. Two attempts at
-  // patterns here leaked ("Coupon has expired for tenant 9, refetching from
-  // origin" passed a phrase-anchored version), and tightening them then broke
-  // two real messages -- the compound "or has reached its usage limit" and
-  // "has no valid free days". The full list of user-facing strings lives in
-  // storytime_be/src/coupon/coupon.service.ts and is short and stable, so
-  // matching it exactly removes the whole class of problem. Fails closed: if
-  // the backend rewords one, the user gets generic copy rather than a leak.
-  /^(?:coupon is no longer valid(?: or has reached its usage limit)?|coupon or account no longer available|invalid coupon code|you have already redeemed this coupon|this coupon (?:has expired|has no valid free days|has reached its usage limit|is no longer active|is not yet valid|type cannot be redeemed here))\.?$/i,
+const USER_FACING_SHAPES: RegExp[] = [
+  /^[a-z][a-zA-Z]{0,30} must be (?:longer|shorter) than or equal to \d{1,4} characters$/,
+  /^[a-z][a-zA-Z]{0,30} must be an email$/,
+  /^[a-z][a-zA-Z]{0,30} should not be empty$/,
+  /^[a-z][a-zA-Z]{0,30} must be a string$/,
+  /^Premium subscription required for [a-z]{1,20}(?: [a-z]{1,20}){0,4}$/,
+  COUPON_MESSAGE,
 ];
 
-/**
- * A message may only be shown verbatim if it LOOKS like copy written for a
- * person. `USER_FACING_PATTERNS` matches substrings, which classifies well but
- * does not bound what else the string contains: "Database error: invalid
- * password hash for user 123" matches /invalid (email|password|credentials)/
- * and would otherwise be rendered to a parent in full.
- *
- * Anchoring the patterns instead was considered and rejected — legitimate copy
- * matches mid-string ("You have used all your free stories", "Your
- * subscription has expired"), so anchoring would silently downgrade real
- * messages to generic text, which is the failure this allowlist exists to
- * avoid.
- */
 const INTERNAL_MARKERS: RegExp[] = [
   /\n/, // multi-line: a stack trace or a dump, never UI copy
   /\b(database|sql|postgres|prisma|redis|mongo|sequelize)\b/i,
@@ -87,12 +93,10 @@ const looksUserFacing = (message: string): boolean =>
   message.length <= MAX_USER_FACING_LENGTH &&
   !INTERNAL_MARKERS.some((p) => p.test(message));
 
-/**
- * Allowlist AND guard. The pattern says "this is a class of error we show";
- * the guard says "and this particular string is safe to show".
- */
 const isSafeToShow = (message: string): boolean =>
-  USER_FACING_PATTERNS.some((p) => p.test(message)) && looksUserFacing(message);
+  looksUserFacing(message) &&
+  (USER_FACING_MESSAGES.has(normalise(message)) ||
+    USER_FACING_SHAPES.some((p) => p.test(message)));
 
 /** Copy shown when we will not pass the server's own wording through. */
 const STATUS_COPY: { test: (status: number) => boolean; copy: string }[] = [
@@ -211,7 +215,7 @@ const isOfflineError = (err: unknown): boolean => {
 /**
  * Converts any thrown value into copy safe to render in the UI.
  *
- * Server messages are only surfaced when they match `USER_FACING_PATTERNS`;
+ * Server messages are only surfaced when they are in `USER_FACING_MESSAGES`;
  * everything else becomes status-appropriate copy of our own. The original
  * message is still available on the error for logging and Sentry — this only
  * governs what a user reads.
