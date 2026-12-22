@@ -43,10 +43,10 @@ const mount = (element: React.ReactElement) => {
   return renderer;
 };
 
-const mountGate = (visible: boolean) => {
+const mountGate = (visible: boolean, navigation?: Emitter) => {
   const result = { current: false };
   const Probe = ({ show }: { show: boolean }) => {
-    result.current = useModalPresentationGate(show);
+    result.current = useModalPresentationGate(show, navigation);
     return null;
   };
   const renderer = mount(<Probe show={visible} />);
@@ -139,6 +139,31 @@ describe("useModalPresentationGate with a tracking screen", () => {
 
     advance(HARD_CAP_MS - 1);
     expect(gate.result.current).toBe(false);
+    advance(1);
+
+    expect(gate.result.current).toBe(true);
+  });
+
+  it("waits for transitionEnd when the push starts during the mount wait", () => {
+    const screen = createScreen();
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    const gate = mountGate(true);
+    advance(1);
+    screen.emit("transitionStart");
+
+    advance(MOUNT_WAIT_MS);
+    expect(gate.result.current).toBe(false);
+    screen.emit("transitionEnd");
+
+    expect(gate.result.current).toBe(true);
+  });
+
+  it("does not restart the mount wait for a modal that mounts after the screen settled", () => {
+    const screen = createScreen();
+    mount(<TrackingScreen navigation={screen.navigation} />);
+    screen.emit("transitionEnd");
+
+    const gate = mountGate(true, screen.navigation);
     advance(1);
 
     expect(gate.result.current).toBe(true);

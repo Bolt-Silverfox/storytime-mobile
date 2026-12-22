@@ -109,6 +109,11 @@ const beginTransition = (tracker: Tracker, limitMs: number) => {
  */
 export const useScreenTransitionTracking = (
   navigation?: TransitionEmitter
+): void => useTransitionTracking(navigation, true);
+
+const useTransitionTracking = (
+  navigation: TransitionEmitter | undefined,
+  waitForMount: boolean
 ): void => {
   useEffect(() => {
     if (!navigation) return;
@@ -116,8 +121,10 @@ export const useScreenTransitionTracking = (
     const tracker: Tracker = { transitioning: false };
     trackers.add(tracker);
     // The screen mounts before native-stack reports `transitionStart`, so a
-    // modal shown in that gap would otherwise see an idle stack.
-    beginTransition(tracker, MAX_WAIT_MS);
+    // modal shown in that gap would otherwise see an idle stack. Only the
+    // screen's own call knows it is mounting with the screen; a modal mounts
+    // whenever its data arrives, often long after the screen settled.
+    if (waitForMount) beginTransition(tracker, MAX_WAIT_MS);
 
     const offStart = navigation.addListener("transitionStart", () => {
       // Fail open, per screen. Not every interrupted transition reports an
@@ -162,7 +169,7 @@ export const useScreenTransitionTracking = (
       // over an early one is the whole point of this hook.
       trackers.delete(tracker);
     };
-  }, [navigation]);
+  }, [navigation, waitForMount]);
 };
 
 /**
@@ -197,7 +204,7 @@ const useModalPresentationGate = (
 ): boolean => {
   const [canPresent, setCanPresent] = useState(false);
 
-  useScreenTransitionTracking(navigation);
+  useTransitionTracking(navigation, false);
 
   useEffect(() => {
     if (!visible) {
