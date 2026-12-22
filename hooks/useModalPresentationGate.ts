@@ -87,6 +87,16 @@ const endTransition = (tracker: Tracker) => {
   notifyIfSettled();
 };
 
+const beginTransition = (tracker: Tracker, limitMs: number) => {
+  tracker.transitioning = true;
+  clearStaleTimer(tracker);
+  tracker.staleTimer = setTimeout(() => {
+    tracker.staleTimer = undefined;
+    tracker.transitioning = false;
+    notifyIfSettled();
+  }, limitMs);
+};
+
 /**
  * Feeds screen-transition state to {@link useModalPresentationGate}.
  *
@@ -99,16 +109,24 @@ const endTransition = (tracker: Tracker) => {
  */
 export const useScreenTransitionTracking = (
   navigation?: TransitionEmitter
+): void => useTransitionTracking(navigation, true);
+
+const useTransitionTracking = (
+  navigation: TransitionEmitter | undefined,
+  waitForMount: boolean
 ): void => {
   useEffect(() => {
     if (!navigation) return;
 
     const tracker: Tracker = { transitioning: false };
     trackers.add(tracker);
+    // The screen mounts before native-stack reports `transitionStart`, so a
+    // modal shown in that gap would otherwise see an idle stack. Only the
+    // screen's own call knows it is mounting with the screen; a modal mounts
+    // whenever its data arrives, often long after the screen settled.
+    if (waitForMount) beginTransition(tracker, MAX_WAIT_MS);
 
     const offStart = navigation.addListener("transitionStart", () => {
-      tracker.transitioning = true;
-      clearStaleTimer(tracker);
       // Fail open, per screen. Not every interrupted transition reports an
       // end: on a cancelled iOS swipe-back, react-native-screens suppresses
       // `notifyAppear` on the screen being dismissed in favour of
@@ -116,11 +134,7 @@ export const useScreenTransitionTracking = (
       // revealed suppresses `notifyDisappear` and emits nothing at all
       // (`ios/RNSScreen.mm`, the `_isSwiping`/`_shouldNotify` guards). That
       // screen would otherwise claim to be transitioning forever.
-      tracker.staleTimer = setTimeout(() => {
-        tracker.staleTimer = undefined;
-        tracker.transitioning = false;
-        notifyIfSettled();
-      }, HARD_CAP_MS);
+      beginTransition(tracker, HARD_CAP_MS);
     });
 
     const offEnd = navigation.addListener("transitionEnd", () => {
@@ -155,7 +169,7 @@ export const useScreenTransitionTracking = (
       // over an early one is the whole point of this hook.
       trackers.delete(tracker);
     };
-  }, [navigation]);
+  }, [navigation, waitForMount]);
 };
 
 /**
@@ -190,7 +204,7 @@ const useModalPresentationGate = (
 ): boolean => {
   const [canPresent, setCanPresent] = useState(false);
 
-  useScreenTransitionTracking(navigation);
+  useTransitionTracking(navigation, false);
 
   useEffect(() => {
     if (!visible) {
