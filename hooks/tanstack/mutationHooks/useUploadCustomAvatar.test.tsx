@@ -95,7 +95,12 @@ describe("useUploadCustomAvatar error alert", () => {
 
     const calls = await uploadAndGetAlert();
 
-    expect(calls).toEqual([["Failed to upload avatar", GENERIC]]);
+    expect(calls).toEqual([
+      [
+        "Failed to upload avatar",
+        "We couldn't confirm you're signed in. Please try again.",
+      ],
+    ]);
   });
 
   it("still filters an arbitrary backend message", async () => {
@@ -124,11 +129,16 @@ describe("useUploadCustomAvatar error alert", () => {
     expect(calls).toEqual([["Failed to upload avatar", GENERIC]]);
   });
 
-  it("keeps generic copy for other API failures", async () => {
+  it("shows server-error copy for other API failures", async () => {
     mockedApiFetch.mockRejectedValue(new ApiError("Bad gateway", 502));
 
     const calls = await uploadAndGetAlert();
 
-    expect(calls).toEqual([["Failed to upload avatar", GENERIC]]);
+    expect(calls).toEqual([
+      [
+        "Failed to upload avatar",
+        "Something went wrong on our end. Please try again shortly.",
+      ],
+    ]);
   });
 });
