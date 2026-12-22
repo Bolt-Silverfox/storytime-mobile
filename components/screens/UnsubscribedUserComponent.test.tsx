@@ -141,6 +141,19 @@ it("does not show a non-coupon server message when redemption fails", () => {
   expect(shownText()).toContain(ERROR_MESSAGES.coupon.applyFailed);
 });
 
+it.each([
+  "Invalid email or password",
+  "Your session has expired. Please log in again.",
+])(
+  "replaces %j, allowlisted elsewhere but not a coupon message, with the coupon fallback",
+  (message) => {
+    mockValidate = (opts) => opts.onError?.(new Error(message));
+    press("Check");
+    expect(shownText()).not.toContain(message);
+    expect(shownText()).toContain(ERROR_MESSAGES.coupon.applyFailed);
+  }
+);
+
 it("shows the backend's coupon message verbatim", () => {
   mockValidate = (opts) => opts.onError?.(new Error("This coupon has expired"));
   press("Check");
