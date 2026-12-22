@@ -16,7 +16,7 @@ import {
   useValidateCoupon,
 } from "../../../hooks/tanstack/mutationHooks/useCoupon";
 import { useTheme } from "../../../theme/ThemeContext";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
+import { sanitizeCouponMessage } from "../../../utils/errorMessages";
 import { ERROR_MESSAGES } from "../../../constants/ui";
 
 const RedeemCouponScreen = () => {
@@ -45,8 +45,8 @@ const RedeemCouponScreen = () => {
       onError: (err) =>
         setValidationResult({
           valid: false,
-          message: sanitizeUserFacingMessage(
-            err.message,
+          message: sanitizeCouponMessage(
+            err,
             ERROR_MESSAGES.coupon.applyFailed
           ),
         }),
@@ -64,8 +64,8 @@ const RedeemCouponScreen = () => {
       onError: (err) =>
         setValidationResult({
           valid: false,
-          message: sanitizeUserFacingMessage(
-            err.message,
+          message: sanitizeCouponMessage(
+            err,
             ERROR_MESSAGES.coupon.applyFailed
           ),
         }),
