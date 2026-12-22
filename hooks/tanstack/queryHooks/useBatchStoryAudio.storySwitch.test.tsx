@@ -352,7 +352,11 @@ describe("useBatchStoryAudio when status polling reports an expired batch", () =
       });
     const reader = await renderReader();
     expect(reader.result.current.isStillGenerating).toBe(true);
-    cacheBatch("story-b", "voice-1", { ...storyB, batchJobId: "batch-b" });
+    cacheBatch("story-b", "voice-1", {
+      ...storyB,
+      paragraphs: [...storyB.paragraphs.slice(0, 2), paragraph(2, "B2", null)],
+      batchJobId: "batch-b",
+    });
 
     await reader.openStoryWhile("story-b", async () => {
       failStatus();
@@ -361,5 +365,33 @@ describe("useBatchStoryAudio when status polling reports an expired batch", () =
 
     expect(reader.result.current.isStillGenerating).toBe(true);
     expect(statusCallsFor("batch-b").length).toBeGreaterThan(0);
+    expect(reader.result.current.batchError).toBeNull();
+  });
+
+  it("offers a retry when the expired batch left paragraphs without audio", async () => {
+    mockSseByJob.set("batch-a", pollingSse("batch-a"));
+    statusReplies["batch-a"] = () => Promise.reject(notFound());
+
+    const reader = await renderReader();
+
+    expect(reader.result.current.batchError).toBe("Audio generation failed.");
+    expect(statusCallsFor("batch-a")).toHaveLength(1);
+    delete statusReplies["batch-a"];
+    await act(async () => reader.result.current.retryFailed());
+    await settle();
+    expect(reader.result.current.batchError).toBeNull();
+    expect(reader.result.current.isStillGenerating).toBe(true);
+  });
+
+  it("reports no error when the expired batch had already delivered every paragraph", async () => {
+    mockSseByJob.set("batch-a", pollingSse("batch-a"));
+    statusReplies["batch-a"] = () => Promise.reject(notFound());
+    cacheBatch("story-a", "voice-1", { ...storyB, batchJobId: "batch-a" });
+
+    const reader = await renderReader();
+
+    expect(statusCallsFor("batch-a")).toHaveLength(1);
+    expect(reader.result.current.isStillGenerating).toBe(false);
+    expect(reader.result.current.batchError).toBeNull();
   });
 });

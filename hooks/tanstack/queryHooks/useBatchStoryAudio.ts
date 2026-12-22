@@ -48,6 +48,7 @@ type CachedBatchData = BatchStoryAudioResponse & {
 };
 
 const NO_FAILED_PARAGRAPHS: number[] = [];
+const BATCH_EXPIRED_MESSAGE = "Audio generation failed.";
 
 const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   const queryClient = useQueryClient();
@@ -350,6 +351,9 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
       ) {
         const polledJobId = batchJobId;
         setBatchJobId((current) => (current === polledJobId ? null : current));
+        if (mergedParagraphsRef.current?.some((p) => !p.audioUrl)) {
+          setBatchError(BATCH_EXPIRED_MESSAGE);
+        }
       }
     }
   }, [pollingQuery.isError, pollingQuery.error, batchJobId]);
