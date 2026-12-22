@@ -344,10 +344,10 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   // Transient failures (5xx, network) are retried by TanStack Query
   useEffect(() => {
     if (pollingQuery.isError && pollingQuery.error) {
-      const message = pollingQuery.error.message ?? "";
-      const lower = message.toLowerCase();
-      const isTerminal = lower.includes("404") || lower.includes("not found");
-      if (isTerminal) {
+      if (
+        pollingQuery.error instanceof ApiError &&
+        pollingQuery.error.status === 404
+      ) {
         const polledJobId = batchJobId;
         setBatchJobId((current) => (current === polledJobId ? null : current));
       }
@@ -471,7 +471,10 @@ const fetchBatchStatus = async (
     `${BASE_URL}/voice/story/audio/batch/status/${batchJobId}`
   );
   if (!request.ok) {
-    throw new Error(`${request.status}: ${request.statusText}`);
+    throw new ApiError(
+      `${request.status}: ${request.statusText}`,
+      request.status
+    );
   }
   const response: QueryResponse<BatchStatusResponse> = await request.json();
   if (!response.success) throw new Error(response.message);

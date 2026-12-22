@@ -1,18 +1,26 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TestRenderer, { act } from "react-test-renderer";
-import apiFetch from "../../../apiFetch";
+import apiFetch, { ApiError } from "../../../apiFetch";
 import useBatchStoryAudio, {
   BatchParagraph,
   BatchStoryAudioResponse,
 } from "./useBatchStoryAudio";
 
-jest.mock("../../../apiFetch", () => ({
-  __esModule: true,
-  default: jest.fn(),
-  ApiError: class ApiError extends Error {
-    status = 0;
-  },
+jest.mock("@react-native-async-storage/async-storage", () => ({
+  getItem: jest.fn(),
+  setItem: jest.fn(),
+  removeItem: jest.fn(),
+  multiRemove: jest.fn(),
 }));
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(),
+  setItemAsync: jest.fn(),
+  deleteItemAsync: jest.fn(),
+}));
+jest.mock("../../../apiFetch", () => {
+  const actual = jest.requireActual("../../../apiFetch");
+  return { __esModule: true, ...actual, default: jest.fn() };
+});
 
 jest.mock("../../../constants", () => ({
   BASE_URL: "https://api.test",
@@ -96,7 +104,7 @@ const settle = async () => {
 let statusReplies: Record<string, () => Promise<Response>> = {};
 
 const notFound = () =>
-  ({ ok: false, status: 404, statusText: "Not Found" }) as unknown as Response;
+  new ApiError("The requested information could not be found.", 404);
 
 const pollingSse = (jobId: string) => ({
   status: "connecting",
@@ -320,12 +328,18 @@ describe("useBatchStoryAudio when status polling reports an expired batch", () =
 
   it("stops tracking the batch the 404 belongs to", async () => {
     mockSseByJob.set("batch-a", pollingSse("batch-a"));
-    statusReplies["batch-a"] = async () => notFound();
+    statusReplies["batch-a"] = () => Promise.reject(notFound());
 
     const reader = await renderReader();
 
     expect(statusCallsFor("batch-a")).toHaveLength(1);
     expect(reader.result.current.isStillGenerating).toBe(false);
+    expect(
+      client
+        .getQueryCache()
+        .find({ queryKey: ["batchStatus", "batch-a"] })
+        ?.getObserversCount() ?? 0
+    ).toBe(0);
   });
 
   it("keeps the next story's batch when the 404 lands in the same commit as the switch", async () => {
@@ -333,8 +347,8 @@ describe("useBatchStoryAudio when status polling reports an expired batch", () =
     mockSseByJob.set("batch-b", pollingSse("batch-b"));
     let failStatus!: () => void;
     statusReplies["batch-a"] = () =>
-      new Promise<Response>((resolve) => {
-        failStatus = () => resolve(notFound());
+      new Promise<Response>((_resolve, reject) => {
+        failStatus = () => reject(notFound());
       });
     const reader = await renderReader();
     expect(reader.result.current.isStillGenerating).toBe(true);
