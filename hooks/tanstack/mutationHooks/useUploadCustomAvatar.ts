@@ -25,7 +25,9 @@ const useUploadCustomAvatar = ({ onSuccess }: { onSuccess: () => void }) => {
     },
     onError: (err) => {
       const sessionExpired =
-        err.cause instanceof ApiError && err.cause.status === 401;
+        err.cause instanceof ApiError &&
+        err.cause.status === 401 &&
+        !err.cause.transientAuth;
       Alert.alert(
         "Failed to upload avatar",
         sessionExpired ? SESSION_EXPIRED_MESSAGE : getUserFacingError(err)

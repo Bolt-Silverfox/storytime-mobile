@@ -85,6 +85,19 @@ describe("useUploadCustomAvatar error alert", () => {
     ]);
   });
 
+  it("gives retry advice when the token refresh failed transiently", async () => {
+    const transient = new ApiError(
+      "Authentication temporary failure, try again",
+      401
+    );
+    transient.transientAuth = true;
+    mockedApiFetch.mockRejectedValue(transient);
+
+    const calls = await uploadAndGetAlert();
+
+    expect(calls).toEqual([["Failed to upload avatar", GENERIC]]);
+  });
+
   it("still filters an arbitrary backend message", async () => {
     mockedApiFetch.mockResolvedValue({
       json: async () => ({
