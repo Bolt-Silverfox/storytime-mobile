@@ -2,7 +2,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { uploadUserAvatar } from "../../../utils/utils";
 import useAuth from "../../../contexts/AuthContext";
 import { Alert } from "react-native";
-import { getUserFacingError } from "../../../utils/errorMessages";
+import { ApiError } from "../../../apiFetch";
+import {
+  SESSION_EXPIRED_MESSAGE,
+  getUserFacingError,
+} from "../../../utils/errorMessages";
 
 const useUploadCustomAvatar = ({ onSuccess }: { onSuccess: () => void }) => {
   const queryClient = useQueryClient();
@@ -20,7 +24,14 @@ const useUploadCustomAvatar = ({ onSuccess }: { onSuccess: () => void }) => {
       onSuccess();
     },
     onError: (err) => {
-      Alert.alert("Failed to upload avatar", getUserFacingError(err));
+      const sessionExpired =
+        err.cause instanceof ApiError &&
+        err.cause.status === 401 &&
+        !err.cause.transientAuth;
+      Alert.alert(
+        "Failed to upload avatar",
+        sessionExpired ? SESSION_EXPIRED_MESSAGE : getUserFacingError(err)
+      );
     },
   });
 };
