@@ -26,7 +26,7 @@ import CustomButton from "../UI/CustomButton";
 import ParentalGateModal from "../modals/ParentalGateModal";
 import useParentalGate from "../../hooks/others/useParentalGate";
 import { useTheme } from "../../theme/ThemeContext";
-import { sanitizeUserFacingMessage } from "../../utils/errorMessages";
+import { sanitizeCouponMessage } from "../../utils/errorMessages";
 import { ERROR_MESSAGES } from "../../constants/ui";
 
 const IS_IOS = Platform.OS === "ios";
@@ -93,10 +93,7 @@ const UnsubscribedUserComponent = () => {
       },
       onError: (err) => {
         setCouponMessage({
-          text: sanitizeUserFacingMessage(
-            err.message,
-            ERROR_MESSAGES.coupon.applyFailed
-          ),
+          text: sanitizeCouponMessage(err, ERROR_MESSAGES.coupon.applyFailed),
           valid: false,
         });
       },
@@ -113,10 +110,7 @@ const UnsubscribedUserComponent = () => {
       },
       onError: (err) => {
         setCouponMessage({
-          text: sanitizeUserFacingMessage(
-            err.message,
-            ERROR_MESSAGES.coupon.applyFailed
-          ),
+          text: sanitizeCouponMessage(err, ERROR_MESSAGES.coupon.applyFailed),
           valid: false,
         });
       },

@@ -123,6 +123,8 @@ const STATUS_COPY: { test: (status: number) => boolean; copy: string }[] = [
 ];
 
 const GENERIC = "Something went wrong. Please try again.";
+export const SESSION_EXPIRED_MESSAGE =
+  "Your session has expired. Please log in again.";
 const TRANSIENT_AUTH =
   "We couldn't confirm you're signed in. Please try again.";
 const OFFLINE =
@@ -130,6 +132,7 @@ const OFFLINE =
 
 const APPLICATION_COPY = new Set([
   GENERIC,
+  SESSION_EXPIRED_MESSAGE,
   TRANSIENT_AUTH,
   OFFLINE,
   ...STATUS_COPY.map((entry) => entry.copy),
@@ -283,9 +286,9 @@ export const sanitizeCouponMessage = (
   const source = apiError ?? thrown;
   const message =
     source instanceof Error ? source.message : (source as unknown);
+  if (isOfflineError(source)) return OFFLINE;
   const trimmed = typeof message === "string" ? message.trim() : undefined;
   if (!trimmed) return fallback;
-  if (isOfflineError(source)) return OFFLINE;
   return COUPON_MESSAGE.test(trimmed) ? trimmed : fallback;
 };
 

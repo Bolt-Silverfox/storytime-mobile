@@ -32,12 +32,14 @@ yarn-error.*
 *.pem
 todo.txt
 
-# local env files
-.env*.local
-.env
-# any .env copy/backup — these hold real keys and must never be committed
-.env.*
+# local env files and any copy/backup of them — these hold real keys and must never be committed
+.env*
+\#.env*#
 !.env.example
+
+# editor swap and backup files
+*.sw?
+*~
 
 # FCM Configuration Files (contain sensitive credentials)
 google-services.json

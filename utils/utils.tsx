@@ -3,7 +3,7 @@ import { Alert, Share } from "react-native";
 import Icon from "../components/Icon";
 import apiFetch, { ApiError } from "../apiFetch";
 import { BASE_URL } from "../constants";
-import { UserFacingError } from "./errorMessages";
+import { SESSION_EXPIRED_MESSAGE, UserFacingError } from "./errorMessages";
 import type { Tokens } from "../theme/tokens";
 import type {
   Notification,
@@ -129,13 +129,9 @@ const uploadUserAvatar = async (imageUri: string, userId: string) => {
     if (!response.success) throw new Error(response.message);
     return response;
   } catch (err: unknown) {
+    if (err instanceof ApiError && err.transientAuth) throw err;
     if (err instanceof ApiError && err.status === 401) {
-      throw new UserFacingError(
-        "Your session has expired. Please log in again.",
-        {
-          cause: err,
-        }
-      );
+      throw new UserFacingError(SESSION_EXPIRED_MESSAGE, { cause: err });
     }
     if (err instanceof ApiError) {
       throw new UserFacingError(

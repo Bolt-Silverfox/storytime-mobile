@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { SUBSCRIPTION_IDS } from "../../constants";
 import { SubscriptionPlan } from "../../types";
 import { iapLogger } from "../../utils/logger";
-import { getUserFacingError } from "../../utils/errorMessages";
+import { getUserFacingError, UserFacingError } from "../../utils/errorMessages";
 
 /**
  * IAP hook for unauthenticated users.
@@ -95,14 +95,14 @@ const useUnauthSubscribeIAP = (
     try {
       setErrorMessage("");
       setIsUserCancelled(false);
-      if (!selectedPlan) throw new Error("Select a valid plan");
+      if (!selectedPlan) throw new UserFacingError("Select a valid plan");
       const sub = subscriptions.find((s) => {
         const id = s.id;
         return id ? getPlanName(id) === selectedPlan : false;
       });
-      if (!sub) throw new Error("Subscription not found, retry.");
+      if (!sub) throw new UserFacingError("Subscription not found, retry.");
       const productId = sub.id;
-      if (!productId) throw new Error("Product not found");
+      if (!productId) throw new UserFacingError("Product not found");
       await requestPurchase({
         request: {
           apple: { sku: productId },
