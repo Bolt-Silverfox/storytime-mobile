@@ -193,6 +193,16 @@ describe("sign-in messages the app writes itself", () => {
       "You don't have google play services enabled, enable it and try again.",
     ],
     [
+      "Google Play services are unavailable on the device",
+      () =>
+        google.hasPlayServices.mockRejectedValueOnce(
+          Object.assign(new Error("Play services not available"), {
+            code: "PLAY_SERVICES_NOT_AVAILABLE",
+          })
+        ),
+      "You don't have google play services enabled, enable it and try again.",
+    ],
+    [
       "the Google SDK throws",
       () =>
         google.signIn.mockRejectedValueOnce(new Error("DEVELOPER_ERROR 10")),

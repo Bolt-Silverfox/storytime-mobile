@@ -835,11 +835,15 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
   const handleGoogleAuth = async () => {
     try {
       setIsLoading(true);
-      const googlePlayService = await GoogleSignin.hasPlayServices();
-      if (!googlePlayService)
-        throw new UserFacingError(
-          "You don't have google play services enabled, enable it and try again."
-        );
+      const playServicesCopy =
+        "You don't have google play services enabled, enable it and try again.";
+      let googlePlayService;
+      try {
+        googlePlayService = await GoogleSignin.hasPlayServices();
+      } catch (cause) {
+        throw new UserFacingError(playServicesCopy, { cause });
+      }
+      if (!googlePlayService) throw new UserFacingError(playServicesCopy);
       let googleResponse;
       try {
         googleResponse = await GoogleSignin.signIn();
