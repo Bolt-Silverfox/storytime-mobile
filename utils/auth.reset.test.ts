@@ -1,6 +1,10 @@
 import auth from "./auth";
 
-jest.mock("../apiFetch", () => ({ __esModule: true, default: jest.fn() }));
+jest.mock("../apiFetch", () => ({
+  __esModule: true,
+  default: jest.fn(),
+  ApiError: class extends Error {},
+}));
 const mockConstants: { API_V2_URL: string | undefined } = {
   API_V2_URL: undefined,
 };

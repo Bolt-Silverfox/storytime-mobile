@@ -510,16 +510,13 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       setErrorMessage(undefined);
       return await callback();
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Unexpected error, reload the app and try again";
+      const message = getUserFacingError(err);
       setErrorMessage(message);
       return {
         statusCode: 500,
         success: false,
         error: "NetworkError",
-        message: message.length ? message : "Unexpected error, try again",
+        message,
         timeStamp: new Date().toISOString(),
       };
     } finally {
