@@ -14,6 +14,7 @@ jest.mock("expo-secure-store", () => ({
 
 import { ApiError } from "../apiFetch";
 import {
+  SESSION_EXPIRED_MESSAGE,
   getUserFacingError,
   sanitizeCouponMessage,
   sanitizeUserFacingMessage,
@@ -101,6 +102,12 @@ const PRESERVED_MESSAGES = [
 ];
 
 describe("sanitizeUserFacingMessage", () => {
+  it("passes this module's session-expired copy through verbatim", () => {
+    expect(sanitizeUserFacingMessage(SESSION_EXPIRED_MESSAGE, "nope")).toBe(
+      "Your session has expired. Please log in again."
+    );
+  });
+
   it.each(PRESERVED_MESSAGES)("passes %j through verbatim", (message) => {
     expect(sanitizeUserFacingMessage(message)).toBe(message);
     expect(getUserFacingError(new ApiError(message, 400))).toBe(message);
@@ -543,7 +550,17 @@ describe("sanitizeCouponMessage", () => {
     ).toBe(OFFLINE);
   });
 
+  it("reports a transport failure as offline even when its wrapper has no message", () => {
+    expect(
+      sanitizeCouponMessage(
+        new Error("", { cause: new TypeError("Network request failed") }),
+        FALLBACK
+      )
+    ).toBe(OFFLINE);
+  });
+
   it("falls back for empty or non-string values", () => {
+    expect(sanitizeCouponMessage(new Error(""), FALLBACK)).toBe(FALLBACK);
     expect(sanitizeCouponMessage(undefined, FALLBACK)).toBe(FALLBACK);
     expect(sanitizeCouponMessage({ code: 1 }, FALLBACK)).toBe(FALLBACK);
   });
