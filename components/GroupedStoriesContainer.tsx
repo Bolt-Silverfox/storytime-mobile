@@ -32,7 +32,7 @@ const GroupedStoriesContainer = ({
 
   return (
     <SafeAreaWrapper variant="transparent">
-      <View className="flex flex-1 bg-bgLight">
+      <View className="flex flex-1 bg-background-soft">
         <CustomImageBackground
           source={
             imageSource ?? {

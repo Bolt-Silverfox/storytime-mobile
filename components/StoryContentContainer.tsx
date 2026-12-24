@@ -29,6 +29,7 @@ import ProgressBar from "./UI/ProgressBar";
 import EndOfQuizMessage from "./modals/storyModals/EndOfQuizMessage";
 import EndOfStoryMessage from "./modals/storyModals/EndOfStoryMessage";
 import StoryQuiz from "./modals/storyModals/StoryQuiz";
+import { useTheme } from "../theme/ThemeContext";
 
 type PropTypes = {
   story: Story;
@@ -76,6 +77,7 @@ const StoryContentContainer = ({
   initialPositionSec,
   onPositionChange,
 }: PropTypes) => {
+  const { tokens, isDark } = useTheme();
   const { isPremium } = useIsPremium();
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentlyDisplayed, setCurrentlyDisplayed] =
@@ -313,8 +315,8 @@ const StoryContentContainer = ({
         </View>
       )}
       {currentlyDisplayed === "story" && (
-        <View className="overflow-hidden rounded-lg bg-[#FDF5D3] px-4 py-8">
-          <Text className="font-[quilka] text-xl text-black">
+        <View className="overflow-hidden rounded-lg bg-reader-paper px-4 py-8">
+          <Text className="font-[quilka] text-xl text-reader-paper-text">
             {paragraphs[activeParagraph]}
           </Text>
         </View>
@@ -364,9 +366,9 @@ const StoryContentContainer = ({
               </Pressable>
             )}
           </View>
-          <View className="rounded-2xl bg-white p-4">
+          <View className="rounded-2xl bg-surface p-4">
             <ProgressBar
-              backgroundColor="#4807EC"
+              backgroundColor={isDark ? tokens.link : "#4807EC"}
               currentStep={activeParagraph + 1}
               label="Page"
               totalSteps={paragraphs.length}

@@ -3,6 +3,8 @@ import { Alert, Share } from "react-native";
 import Icon from "../components/Icon";
 import apiFetch, { ApiError } from "../apiFetch";
 import { BASE_URL } from "../constants";
+import { SESSION_EXPIRED_MESSAGE, UserFacingError } from "./errorMessages";
+import type { Tokens } from "../theme/tokens";
 import type {
   Notification,
   NotificationCategory,
@@ -42,15 +44,16 @@ const getCategoryColour = (category: string) => {
 };
 
 const getNotificationIcon = (
-  category: "security" | "achievement" | "limit"
+  category: "security" | "achievement" | "limit",
+  tokens: Tokens
 ) => {
   if (category === "security") {
-    return <Icon name="ShieldAlert" color="#866EFF" />;
+    return <Icon name="ShieldAlert" color={tokens.purple} />;
   } else if (category === "achievement") {
     return <Icon name="Star" color="#ECC607" />;
   } else if (category === "limit") {
     return <Icon name="Clock" color="#07CAEC" />;
-  } else return <Icon name="Info" color="#EC4007" />;
+  } else return <Icon name="Info" color={tokens.brandText} />;
 };
 
 const shareContent = async ({
@@ -126,14 +129,20 @@ const uploadUserAvatar = async (imageUri: string, userId: string) => {
     if (!response.success) throw new Error(response.message);
     return response;
   } catch (err: unknown) {
+    if (err instanceof ApiError && err.transientAuth) throw err;
     if (err instanceof ApiError && err.status === 401) {
-      throw new Error("Your session has expired. Please log in again.");
+      throw new UserFacingError(SESSION_EXPIRED_MESSAGE, { cause: err });
     }
     if (err instanceof ApiError) {
-      throw new Error("Unable to upload avatar. Please try again later.");
+      throw new UserFacingError(
+        "Unable to upload avatar. Please try again later.",
+        {
+          cause: err,
+        }
+      );
     }
     if (err instanceof Error) throw err;
-    throw new Error("Something went wrong. Please try again.");
+    throw new Error("Something went wrong. Please try again.", { cause: err });
   }
 };
 

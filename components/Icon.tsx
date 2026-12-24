@@ -1,4 +1,7 @@
-import { icons } from "lucide-react-native";
+// lucide-react-native v1 dropped the `icons` map from the package root;
+// the icon components now live behind the ./icons subpath export.
+import * as icons from "lucide-react-native/icons";
+import { useTheme } from "../theme/ThemeContext";
 
 export type IconName = keyof typeof icons;
 
@@ -13,8 +16,15 @@ const Icon = ({
   size?: number;
   onPress?: () => void;
 }) => {
+  const { tokens } = useTheme();
   const LucideIcon = icons[name];
-  return <LucideIcon onPress={onPress} color={color} size={size} />;
+  return (
+    <LucideIcon
+      onPress={onPress}
+      color={color ?? tokens.textStrong}
+      size={size}
+    />
+  );
 };
 
 export default Icon;

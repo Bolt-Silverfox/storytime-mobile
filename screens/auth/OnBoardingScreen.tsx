@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   View,
   Text,
@@ -10,13 +11,15 @@ import {
   ActivityIndicator,
 } from "react-native";
 import React, { useRef, useState } from "react";
-import defaultStyles from "../../styles";
+import { makeDefaultStyles, useDefaultStyles } from "../../styles";
 import { useNavigation } from "@react-navigation/native";
 import { RootNavigatorProp } from "../../Navigation/RootNavigator";
 import { StatusBar } from "expo-status-bar";
 import { onBoardingSlide } from "../../constants/constants";
 import SafeAreaWrapper from "../../components/UI/SafeAreaWrapper";
 import useAuth from "../../contexts/AuthContext";
+import { useTheme } from "../../theme/ThemeContext";
+import type { Tokens } from "../../theme/tokens";
 
 type SlideItems = {
   id: string;
@@ -27,6 +30,12 @@ type SlideItems = {
 };
 
 export default function OnBoardingScreen() {
+  const defaultStyles = useDefaultStyles();
+  const { tokens, isDark } = useTheme();
+  const styles = useMemo(
+    () => makeStyles(defaultStyles, tokens, isDark),
+    [defaultStyles, tokens, isDark]
+  );
   const [_currentindex, _setCurrentIndex] = useState(0);
   const flatListRef = useRef<FlatList<SlideItems> | null>(null);
   const { width } = useWindowDimensions();
@@ -71,6 +80,12 @@ export default function OnBoardingScreen() {
 }
 
 function OnboardingItem({ item }: { item: SlideItems }) {
+  const defaultStyles = useDefaultStyles();
+  const { tokens, isDark } = useTheme();
+  const styles = useMemo(
+    () => makeStyles(defaultStyles, tokens, isDark),
+    [defaultStyles, tokens, isDark]
+  );
   const navigate = useNavigation<RootNavigatorProp>();
   const { enterGuestMode } = useAuth();
   const [isImageLoading, setIsImageLoading] = useState(false);
@@ -91,7 +106,7 @@ function OnboardingItem({ item }: { item: SlideItems }) {
         </View>
       )}
       <View className="flex-1 justify-end">
-        <View className="mx-auto mb-10 w-[95%] rounded-[32px] bg-white px-7 py-8">
+        <View className="mx-auto mb-10 w-[95%] rounded-[32px] bg-surface px-7 py-8">
           <Pagination data={item} />
           <View>
             <Text style={styles.titleText} className="text-center text-[28px]">
@@ -99,7 +114,7 @@ function OnboardingItem({ item }: { item: SlideItems }) {
             </Text>
             <Text
               style={styles.descriptionText}
-              className="mb-8 mt-4 text-center text-[18px] text-text"
+              className="mb-8 mt-4 text-center text-[18px] text-body"
             >
               {item.description}
             </Text>
@@ -119,7 +134,7 @@ function OnboardingItem({ item }: { item: SlideItems }) {
               <Pressable
                 onPress={enterGuestMode}
                 style={styles.buttonWhite}
-                className="border-[0.5px] border-[#4A413F]"
+                className="border-[0.5px]"
               >
                 <Text style={styles.textDark} className="text-center">
                   Continue as a Guest
@@ -129,7 +144,7 @@ function OnboardingItem({ item }: { item: SlideItems }) {
             <View className="mt-4 flex-row justify-center">
               <Text
                 style={styles.descriptionText}
-                className="text-sm text-text"
+                className="text-sm text-body"
               >
                 If you already have an account{" "}
               </Text>
@@ -138,7 +153,7 @@ function OnboardingItem({ item }: { item: SlideItems }) {
               >
                 <Text
                   style={styles.descriptionText}
-                  className="text-sm text-primary underline"
+                  className="text-sm text-brand-text underline"
                 >
                   Log in
                 </Text>
@@ -152,6 +167,12 @@ function OnboardingItem({ item }: { item: SlideItems }) {
 }
 
 function Pagination({ data }: { data: SlideItems }) {
+  const defaultStyles = useDefaultStyles();
+  const { tokens, isDark } = useTheme();
+  const styles = useMemo(
+    () => makeStyles(defaultStyles, tokens, isDark),
+    [defaultStyles, tokens, isDark]
+  );
   return (
     <View className="mb-6 flex-row justify-center gap-[6px]">
       {data.dot.map((item, i) => {
@@ -170,34 +191,47 @@ function Pagination({ data }: { data: SlideItems }) {
   );
 }
 
-const styles = StyleSheet.create({
-  flexOne: {
-    flex: 1,
-  },
-  titleText: {
-    fontFamily: "quilka",
-  },
-  descriptionText: {
-    fontFamily: "abeezee",
-  },
-  textWhite: {
-    ...defaultStyles.defaultText,
-    color: "white",
-  },
-  textDark: {
-    ...defaultStyles.defaultText,
-    color: "#212121",
-  },
-  buttonWhite: {
-    ...defaultStyles.button,
-    backgroundColor: "white",
-  },
-  paginationDot: {
-    backgroundColor: "#EC2907",
-    borderRadius: 5,
-    height: 5,
-  },
-  paginationDotInactive: {
-    backgroundColor: "#00000033",
-  },
-});
+const makeStyles = (
+  defaultStyles: ReturnType<typeof makeDefaultStyles>,
+  tokens: Tokens,
+  isDark: boolean
+) =>
+  StyleSheet.create({
+    flexOne: {
+      flex: 1,
+    },
+    // Light keeps the original default (black) ink; dark needs a light colour.
+    titleText: {
+      fontFamily: "quilka",
+      ...(isDark ? { color: tokens.textStrong } : {}),
+    },
+    descriptionText: {
+      fontFamily: "abeezee",
+    },
+    textWhite: {
+      ...defaultStyles.defaultText,
+      color: "white",
+    },
+    // "Continue as a Guest" stays white in light; dark is an on-theme surface button.
+    textDark: {
+      ...defaultStyles.defaultText,
+      color: "#212121",
+      ...(isDark ? { color: tokens.textStrong } : {}),
+    },
+    buttonWhite: {
+      ...defaultStyles.button,
+      backgroundColor: "white",
+      // Single source for the border colour (tokens.border is #4A413F in light).
+      borderColor: tokens.border,
+      ...(isDark ? { backgroundColor: tokens.surfaceCream } : {}),
+    },
+    paginationDot: {
+      backgroundColor: "#EC2907",
+      borderRadius: 5,
+      height: 5,
+    },
+    paginationDotInactive: {
+      backgroundColor: "#00000033",
+      ...(isDark ? { backgroundColor: tokens.border } : {}),
+    },
+  });

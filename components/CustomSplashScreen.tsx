@@ -2,13 +2,13 @@ import { Image, ImageBackground, Text, View } from "react-native";
 
 const CustomSplashScreen = () => {
   return (
-    <View className="flex flex-1 bg-white pt-[100px]">
+    <View className="flex flex-1 bg-surface pt-[100px]">
       <View className="flex flex-col gap-y-6 px-10">
         <Image
           className="self-center"
           source={require("../assets/icons/logo-complete.png")}
         />
-        <Text className="text-center font-[abeezee] text-base text-[#646577]">
+        <Text className="text-center font-[abeezee] text-base text-muted">
           Discover beautifully told stories, crafted just for you.
         </Text>
       </View>

@@ -64,23 +64,23 @@ jobs:
             # fails late, after the build has been paid for. Keep this dispatch
             # path blocked until that key is confirmed present.
             if [ "$PLATFORM" = "android" ] || [ "$PLATFORM" = "all" ]; then
-              echo "::error::Auto-submit for Android is blocked. eas.json pins submit.production.android but references no service-account key, so a Google Service Account key must be stored in EAS project credentials; confirm it is there, then remove this guard."
+              echo "::error::Android (and all-platform) auto-submit from GitHub Actions stays disabled until the Google Play service-account key is verified in the EAS project credentials. Meanwhile, submit Android manually with 'eas submit --platform android --profile production'."
               exit 1
             fi
           fi
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Install dependencies
         run: npm ci
       - name: Setup EAS
-        uses: expo/expo-github-action@v8
+        uses: expo/expo-github-action@v9
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}

@@ -41,6 +41,6 @@ const cancelSubscription = async () => {
     if (!response.success) throw new Error(response.message);
     return response;
   } catch (err) {
-    throw new Error(getErrorMessage(err));
+    throw new Error(getErrorMessage(err), { cause: err });
   }
 };

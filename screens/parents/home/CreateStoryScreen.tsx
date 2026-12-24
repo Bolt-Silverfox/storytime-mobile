@@ -18,7 +18,8 @@ import useToast from "../../../contexts/ToastContext";
 import useGenerateStoryAsync from "../../../hooks/tanstack/mutationHooks/useGenerateStoryAsync";
 import { StoryNavigatorProp } from "../../../Navigation/StoryNavigator";
 import { GenerateStoryInput } from "../../../types";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
+import { useTheme } from "../../../theme/ThemeContext";
+import { getUserFacingError } from "../../../utils/errorMessages";
 
 /** Split a comma/newline separated field into a trimmed, de-duped list. */
 const parseList = (value: string): string[] =>
@@ -42,10 +43,11 @@ const parseAge = (value: string): number | undefined => {
 };
 
 const inputClass =
-  "rounded-2xl border border-border-light bg-white px-4 py-3 font-[abeezee] text-base text-black";
-const labelClass = "font-[abeezee] text-sm font-medium text-gray-500";
+  "rounded-2xl border border-line-input bg-surface px-4 py-3 font-[abeezee] text-base text-fg";
+const labelClass = "font-[abeezee] text-sm font-medium text-muted";
 
 const CreateStoryScreen = () => {
+  const { tokens } = useTheme();
   const navigation = useNavigation<StoryNavigatorProp>();
   const { isGuest } = useAuth();
   const { notify } = useToast();
@@ -99,12 +101,9 @@ const CreateStoryScreen = () => {
         });
       },
       onError: (err) => {
-        // useGenerateStoryAsync collapses the ApiError to a plain Error, so the
-        // status is already gone; keep the screen's own copy as the fallback
-        // rather than letting it degrade to the module-level generic string.
         setError(
-          sanitizeUserFacingMessage(
-            err instanceof Error ? err.message : undefined,
+          getUserFacingError(
+            err,
             "We couldn't start your story. Please try again."
           )
         );
@@ -132,14 +131,14 @@ const CreateStoryScreen = () => {
               accessibilityLabel="Go back"
               hitSlop={12}
             >
-              <Feather name="arrow-left" size={22} color="#1a1a1a" />
+              <Feather name="arrow-left" size={22} color={tokens.textStrong} />
             </TouchableOpacity>
-            <Text className="font-[quilka] text-2xl text-black">
+            <Text className="font-[quilka] text-2xl text-fg">
               Create a Story
             </Text>
           </View>
 
-          <Text className="mb-6 font-[abeezee] text-base text-gray-600">
+          <Text className="mb-6 font-[abeezee] text-base text-body">
             Tell us what kind of story you'd like and our AI will write a fresh
             one just for you.
           </Text>
@@ -155,7 +154,7 @@ const CreateStoryScreen = () => {
                 autoCapitalize="none"
                 className={inputClass}
               />
-              <Text className="font-[abeezee] text-xs text-text">
+              <Text className="font-[abeezee] text-xs text-body">
                 Separate multiple themes with commas.
               </Text>
             </View>
@@ -170,7 +169,7 @@ const CreateStoryScreen = () => {
                 autoCapitalize="none"
                 className={inputClass}
               />
-              <Text className="font-[abeezee] text-xs text-text">
+              <Text className="font-[abeezee] text-xs text-body">
                 Separate multiple categories with commas.
               </Text>
             </View>

@@ -1,5 +1,10 @@
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL;
+const toApiV2Url = (apiUrl?: string): string | undefined =>
+  apiUrl && /\/api\/v1\/?$/.test(apiUrl)
+    ? apiUrl.replace(/\/api\/v1\/?$/, "/api/v2")
+    : undefined;
+const API_V2_URL = toApiV2Url(BASE_URL);
 const IOS_CLIENT_ID = process.env.EXPO_PUBLIC_IOS_CLIENT_ID;
 const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_WEB_CLIENT_ID;
 const BUNDLE_IDENTIFIER = "net.emerj.storytime";
@@ -134,6 +139,8 @@ const GUEST_DEFAULT_VOICE_ID = "XrExE9yKIg1WjnnlVkGX";
 export {
   emailRegex,
   BASE_URL,
+  API_V2_URL,
+  toApiV2Url,
   WEB_CLIENT_ID,
   IOS_CLIENT_ID,
   SUBSCRIPTION_IDS,

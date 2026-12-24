@@ -8,10 +8,103 @@ updates:
     labels:
       - 'dependencies'
     groups:
+      # Must come before minor-and-patch: Dependabot uses the first matching
+      # group, so without this a minor firebase bump would be swept into the
+      # generic group and could still land on its own.
+      #
+      # Every @react-native-firebase package hard-pins the app package to an
+      # exact matching version (crashlytics@26.4.0 peers
+      # "@react-native-firebase/app": "26.4.0"), so they have to move together.
+      # #403 raised crashlytics alone and left dev-v1.3.0 failing its own peer
+      # check with ELSPROBLEMS until #422 realigned the three.
+      react-native-firebase:
+        patterns:
+          - '@react-native-firebase/*'
+        update-types:
+          - 'major'
+          - 'minor'
+          - 'patch'
       minor-and-patch:
         update-types:
           - 'minor'
           - 'patch'
+    # Expo SDK 56 pins the version of every package below -- the list is
+    # generated from `expo/bundledNativeModules.json`, which is what
+    # `npx expo install --fix` reads. Dependabot cannot know those pins, so a
+    # lone bump desynchronises the package from the installed SDK.
+    #
+    # All update types are ignored, not just majors: Expo pins several of these
+    # exactly (react 19.2.3, react-native 0.85.3, react-native-screens 4.25.2,
+    # react-native-reanimated 4.3.1, react-native-worklets 0.8.3), so even a
+    # patch moves them off the pin. The SDK upgrade is the update mechanism.
+    #
+    # @react-native/jest-preset is not in bundledNativeModules but is coupled to
+    # the react-native version: its moduleNameMapper points into react-native's
+    # internals, so 0.88 against RN 0.85.3 fails with
+    # "Could not locate module react-native/asset-registry".
+    ignore:
+      # TypeScript majors are a codebase migration, not a bump: TS 6 turns on
+      # stricter defaults (TS2564 definite assignment, TS18046 unknown errors)
+      # and the same bump produced 767 errors on storytime_be (#629 there,
+      # #417 here). Schedule it in slices instead of re-raising it weekly.
+      - dependency-name: 'typescript'
+        update-types:
+          - 'version-update:semver-major'
+      # NativeWind 4 only supports Tailwind CSS v3 (metro.config.js throws on
+      # v4 at load time). Tailwind v4 needs NativeWind v5.
+      - dependency-name: 'tailwindcss'
+        update-types:
+          - 'version-update:semver-major'
+      # `expo` itself is not in bundledNativeModules -- it IS the SDK -- so the
+      # generated list below misses it. Only majors are ignored here: an SDK
+      # major (56 -> 57) must be done as a whole via `npx expo install --fix`,
+      # while patches within SDK 56 are fine and still come through.
+      - dependency-name: 'expo'
+        update-types:
+          - 'version-update:semver-major'
+      # Not in bundledNativeModules, but SDK-locked all the same:
+      # babel-preset-expo@58 peer-requires expo-widgets ^58.0.17, i.e. SDK 58
+      # tooling, while this app is on SDK 56. Same class as jest-expo (#410).
+      - dependency-name: 'babel-preset-expo'
+      - dependency-name: '@expo/vector-icons'
+      - dependency-name: '@react-native-async-storage/async-storage'
+      - dependency-name: '@react-native-community/netinfo'
+      - dependency-name: '@react-native-masked-view/masked-view'
+      - dependency-name: '@sentry/react-native'
+      - dependency-name: '@shopify/flash-list'
+      - dependency-name: 'expo-application'
+      - dependency-name: 'expo-asset'
+      - dependency-name: 'expo-audio'
+      - dependency-name: 'expo-blur'
+      - dependency-name: 'expo-build-properties'
+      - dependency-name: 'expo-checkbox'
+      - dependency-name: 'expo-clipboard'
+      - dependency-name: 'expo-constants'
+      - dependency-name: 'expo-crypto'
+      - dependency-name: 'expo-dev-client'
+      - dependency-name: 'expo-device'
+      - dependency-name: 'expo-font'
+      - dependency-name: 'expo-image-manipulator'
+      - dependency-name: 'expo-image-picker'
+      - dependency-name: 'expo-keep-awake'
+      - dependency-name: 'expo-linear-gradient'
+      - dependency-name: 'expo-linking'
+      - dependency-name: 'expo-notifications'
+      - dependency-name: 'expo-secure-store'
+      - dependency-name: 'expo-splash-screen'
+      - dependency-name: 'expo-status-bar'
+      - dependency-name: 'expo-updates'
+      - dependency-name: 'jest-expo'
+      - dependency-name: 'lottie-react-native'
+      - dependency-name: 'react'
+      - dependency-name: 'react-dom'
+      - dependency-name: 'react-native'
+      - dependency-name: 'react-native-reanimated'
+      - dependency-name: 'react-native-safe-area-context'
+      - dependency-name: 'react-native-screens'
+      - dependency-name: 'react-native-svg'
+      - dependency-name: 'react-native-worklets'
+      - dependency-name: '@react-native/jest-preset'
 
   - package-ecosystem: 'github-actions'
     directory: '/'

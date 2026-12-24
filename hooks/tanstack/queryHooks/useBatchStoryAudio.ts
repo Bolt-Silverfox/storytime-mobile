@@ -47,6 +47,9 @@ type CachedBatchData = BatchStoryAudioResponse & {
   _batchError?: string | null;
 };
 
+const NO_FAILED_PARAGRAPHS: number[] = [];
+const BATCH_EXPIRED_MESSAGE = "Audio generation failed.";
+
 const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   const queryClient = useQueryClient();
   const [batchJobId, setBatchJobId] = useState<string | null>(null);
@@ -62,13 +65,18 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   }, [mergedParagraphs]);
 
   const prevVoiceRef = useRef<string | null>(voiceId);
+  const prevStoryRef = useRef<string>(storyId);
+  const currentOwner = JSON.stringify([storyId, voiceId]);
+  const [stateOwner, setStateOwner] = useState(currentOwner);
   const lastInitializedBatchIdRef = useRef<string | null>(null);
   const lastDataUpdatedAtRef = useRef<number>(0);
 
-  // Reset state when voice changes
+  // Reset state when the story or voice changes
   useEffect(() => {
-    if (voiceId !== prevVoiceRef.current) {
+    if (voiceId !== prevVoiceRef.current || storyId !== prevStoryRef.current) {
       prevVoiceRef.current = voiceId;
+      prevStoryRef.current = storyId;
+      setStateOwner(JSON.stringify([storyId, voiceId]));
       setBatchJobId(null);
       setMergedParagraphs(null);
       setFailedParagraphs([]);
@@ -85,7 +93,7 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
       lastInitializedBatchIdRef.current = null;
       lastDataUpdatedAtRef.current = 0;
     }
-  }, [voiceId]);
+  }, [storyId, voiceId]);
 
   // Phase 1: Initial batch fetch
   const batchQuery = useQuery({
@@ -111,6 +119,7 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     ) {
       const newJobId = batchQuery.data.batchJobId ?? null;
       if (
+        lastDataUpdatedAtRef.current === 0 ||
         mergedParagraphs === null ||
         (newJobId && newJobId !== lastInitializedBatchIdRef.current)
       ) {
@@ -124,6 +133,17 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
           cached._failedParagraphs?.length ? cached._failedParagraphs : []
         );
         setBatchError(cached._batchError ?? null);
+      } else {
+        lastDataUpdatedAtRef.current = batchQuery.dataUpdatedAt;
+        const prev = mergedParagraphsRef.current;
+        if (prev) {
+          const recovered = applyRecoveredAudio(
+            prev,
+            batchQuery.data.paragraphs
+          );
+          mergedParagraphsRef.current = recovered;
+          setMergedParagraphs(recovered);
+        }
       }
     }
     // `voiceId` is a dependency because the effect records it on the ref above.
@@ -272,12 +292,11 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     // version of this gate compared a voice ref that the voice-change effect had
     // already advanced to the new voice, so it passed in precisely the window it
     // was meant to close. The job is the thing `statusData` actually belongs to.
-    //
-    // This also covers the ordering the voice gate could not: the seeding effect
-    // is registered before this one, so in a single commit it can adopt the new
-    // voice's cached batch and set `batchJobId` before this effect runs, while
-    // `sse` still describes the old job.
-    if (statusData.jobId !== batchJobId) return;
+    if (
+      statusData.jobId !== batchJobId ||
+      statusData.jobId !== lastInitializedBatchIdRef.current
+    )
+      return;
 
     const merged = mergeParagraphs(statusData);
     const isTerminal =
@@ -338,14 +357,18 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   // Transient failures (5xx, network) are retried by TanStack Query
   useEffect(() => {
     if (pollingQuery.isError && pollingQuery.error) {
-      const message = pollingQuery.error.message ?? "";
-      const lower = message.toLowerCase();
-      const isTerminal = lower.includes("404") || lower.includes("not found");
-      if (isTerminal) {
-        setBatchJobId(null);
+      if (
+        pollingQuery.error instanceof ApiError &&
+        pollingQuery.error.status === 404
+      ) {
+        const polledJobId = batchJobId;
+        setBatchJobId((current) => (current === polledJobId ? null : current));
+        if (mergedParagraphsRef.current?.some((p) => !p.audioUrl)) {
+          setBatchError(BATCH_EXPIRED_MESSAGE);
+        }
       }
     }
-  }, [pollingQuery.isError, pollingQuery.error]);
+  }, [pollingQuery.isError, pollingQuery.error, batchJobId]);
 
   const retryFailed = useCallback(() => {
     setFailedParagraphs([]);
@@ -361,6 +384,11 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     });
   }, [queryClient, storyId, voiceId]);
 
+  const ownsState = stateOwner === currentOwner;
+  const ownedParagraphs = ownsState ? mergedParagraphs : null;
+  const ownedFailed = ownsState ? failedParagraphs : NO_FAILED_PARAGRAPHS;
+  const ownedError = ownsState ? batchError : null;
+
   // `failedParagraphs` is only ever written while a batch is in flight: at
   // terminal the hook clears `batchJobId`, `statusData` goes null, and the
   // merge effect early-returns, so the list is frozen at its terminal snapshot.
@@ -370,25 +398,25 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
   // plays fine. Derive the exposed list so an index with audio is never
   // reported as failed.
   const effectiveFailedParagraphs = useMemo(() => {
-    if (failedParagraphs.length === 0) return failedParagraphs;
-    const paragraphs = mergedParagraphs ?? batchQuery.data?.paragraphs;
-    if (!paragraphs) return failedParagraphs;
-    return failedParagraphs.filter(
+    if (ownedFailed.length === 0) return ownedFailed;
+    const paragraphs = ownedParagraphs ?? batchQuery.data?.paragraphs;
+    if (!paragraphs) return ownedFailed;
+    return ownedFailed.filter(
       (index) => !paragraphs.find((p) => p.index === index)?.audioUrl
     );
-  }, [failedParagraphs, mergedParagraphs, batchQuery.data?.paragraphs]);
+  }, [ownedFailed, ownedParagraphs, batchQuery.data?.paragraphs]);
 
   // True when per-paragraph failures were reported and all of them have since
   // gained audio. Distinct from "no failed indices", which is also what a
   // job-level failure looks like.
   const hasResolvedAllFailures =
-    failedParagraphs.length > 0 && effectiveFailedParagraphs.length === 0;
+    ownedFailed.length > 0 && effectiveFailedParagraphs.length === 0;
 
   // Build the final data object with merged paragraphs
   const data = batchQuery.data
     ? {
         ...batchQuery.data,
-        paragraphs: mergedParagraphs ?? batchQuery.data.paragraphs,
+        paragraphs: ownedParagraphs ?? batchQuery.data.paragraphs,
       }
     : undefined;
 
@@ -396,7 +424,7 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     data,
     isLoading: batchQuery.isLoading,
     isError: batchQuery.isError,
-    isStillGenerating: !!batchJobId,
+    isStillGenerating: ownsState && !!batchJobId,
     pollingError: pollingQuery.error,
     failedParagraphs: effectiveFailedParagraphs,
     retryFailed,
@@ -410,9 +438,9 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
     // this is the single point every one of them passes through on its way to
     // the banner in StoryContentContainer.
     batchError:
-      hasResolvedAllFailures || !batchError
+      hasResolvedAllFailures || !ownedError
         ? null
-        : sanitizeUserFacingMessage(batchError, "Audio generation failed."),
+        : sanitizeUserFacingMessage(ownedError, "Audio generation failed."),
     initialError: batchQuery.error
       ? getUserFacingError(batchQuery.error)
       : null,
@@ -424,6 +452,30 @@ const useBatchStoryAudio = (storyId: string, voiceId: string | null) => {
 };
 
 export default useBatchStoryAudio;
+
+const applyRecoveredAudio = (
+  retained: BatchParagraph[],
+  refetched: BatchParagraph[]
+): BatchParagraph[] => {
+  const byIndex = new Map(retained.map((p) => [p.index, p]));
+  let changed = false;
+  for (const fresh of refetched) {
+    const existing = byIndex.get(fresh.index);
+    if (!existing) {
+      byIndex.set(fresh.index, fresh);
+      changed = true;
+      continue;
+    }
+    const audioUrl = existing.audioUrl || fresh.audioUrl;
+    const text = existing.text || fresh.text;
+    if (audioUrl !== existing.audioUrl || text !== existing.text) {
+      byIndex.set(fresh.index, { ...existing, audioUrl, text });
+      changed = true;
+    }
+  }
+  if (!changed) return retained;
+  return [...byIndex.values()].sort((a, b) => a.index - b.index);
+};
 
 const fetchBatchAudio = async (storyId: string, voiceId: string) => {
   try {
@@ -448,7 +500,7 @@ const fetchBatchAudio = async (storyId: string, voiceId: string) => {
       throw err;
     }
     audioLogger.error(`fetchBatchAudio error:`, err);
-    throw new Error(getErrorMessage(err));
+    throw new Error(getErrorMessage(err), { cause: err });
   }
 };
 
@@ -459,7 +511,10 @@ const fetchBatchStatus = async (
     `${BASE_URL}/voice/story/audio/batch/status/${batchJobId}`
   );
   if (!request.ok) {
-    throw new Error(`${request.status}: ${request.statusText}`);
+    throw new ApiError(
+      `${request.status}: ${request.statusText}`,
+      request.status
+    );
   }
   const response: QueryResponse<BatchStatusResponse> = await request.json();
   if (!response.success) throw new Error(response.message);

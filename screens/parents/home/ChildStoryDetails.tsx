@@ -79,8 +79,8 @@ const ChildStoryDetails = () => {
 
   return (
     <SafeAreaWrapper variant="transparent">
-      <View className="relative flex flex-1 bg-bgLight pb-5">
-        <ScrollView contentContainerClassName="pb-10 bg-bgLight flex-col">
+      <View className="relative flex flex-1 bg-background-soft pb-5">
+        <ScrollView contentContainerClassName="pb-10 bg-background-soft flex-col">
           <ImageBackground
             source={{ uri: coverImageUrl }}
             resizeMode="cover"
@@ -128,24 +128,24 @@ const ChildStoryDetails = () => {
               </View>
             </View>
           </ImageBackground>
-          <View className="-mt-4 flex flex-col rounded-t-3xl bg-white px-4 py-6">
-            <View className="flex flex-col gap-y-3 border-b border-b-border-light pb-6">
+          <View className="-mt-4 flex flex-col rounded-t-3xl bg-surface px-4 py-6">
+            <View className="flex flex-col gap-y-3 border-b border-b-line-light pb-6">
               <Text
                 accessibilityLabel="story title"
-                className="font-[quilka] text-3xl text-black"
+                className="font-[quilka] text-3xl text-fg"
               >
                 {title}{" "}
               </Text>
               <Text
                 accessibilityLabel="story description"
-                className="font-[abeezee] text-base text-text"
+                className="font-[abeezee] text-base text-body"
               >
                 {description}
               </Text>
             </View>
-            <View className="flex flex-col gap-y-6 border-b border-border-light py-6">
+            <View className="flex flex-col gap-y-6 border-b border-line-light py-6">
               <View className="flex flex-row items-center justify-between">
-                <Text className="font-[abeezee] text-sm text-black">
+                <Text className="font-[abeezee] text-sm text-fg">
                   Select preferred story mode
                 </Text>
                 <Pressable
@@ -166,19 +166,19 @@ const ChildStoryDetails = () => {
                   className={`flex-1 rounded-lg border p-3 ${
                     selectedMode === "plain"
                       ? "border-primary/20 bg-primary"
-                      : "border-border-light bg-white/60"
+                      : "border-line-light bg-surface/60"
                   }`}
                 >
                   <Text
                     className={`font-[quilka] text-sm ${
-                      selectedMode === "plain" ? "text-white" : "text-black"
+                      selectedMode === "plain" ? "text-white" : "text-fg"
                     }`}
                   >
                     Plain story mode
                   </Text>
                   <Text
                     className={`text-wrap font-[abeezee] text-sm ${
-                      selectedMode === "plain" ? "text-[#FED0C1]" : "text-text"
+                      selectedMode === "plain" ? "text-[#FED0C1]" : "text-body"
                     }`}
                   >
                     Enjoy storytelling without stress.
@@ -195,14 +195,14 @@ const ChildStoryDetails = () => {
                     className={`flex-1 rounded-lg border p-3 ${
                       selectedMode === "interactive"
                         ? "border-primary/20 bg-primary"
-                        : "border-border-light bg-white/60"
+                        : "border-line-light bg-surface/60"
                     }`}
                   >
                     <Text
                       className={`font-[quilka] text-sm ${
                         selectedMode === "interactive"
                           ? "text-white"
-                          : "text-black"
+                          : "text-fg"
                       }`}
                     >
                       Interactive story mode
@@ -211,7 +211,7 @@ const ChildStoryDetails = () => {
                       className={`text-wrap font-[abeezee] text-sm ${
                         selectedMode === "interactive"
                           ? "text-[#FED0C1]"
-                          : "text-text"
+                          : "text-body"
                       }`}
                     >
                       Listen, enjoy and answer questions to the stories.
@@ -236,12 +236,12 @@ const ChildStoryDetails = () => {
             }}
           />
         </ScrollView>
-        <View className="border-t border-t-border-light bg-bgLight px-4">
+        <View className="border-t border-t-line-light bg-background-soft px-4">
           {isGuest && guestStoryAccess && !hasReachedLimit && (
             <GuestQuotaBanner remaining={guestStoryAccess.remaining} />
           )}
           {!isGuest && !isPremium && quota && !hasReachedLimit && (
-            <Text className="py-2 text-center font-[abeezee] text-xs text-text">
+            <Text className="py-2 text-center font-[abeezee] text-xs text-body">
               {quota.remaining} {quota.remaining === 1 ? "story" : "stories"}{" "}
               remaining
             </Text>

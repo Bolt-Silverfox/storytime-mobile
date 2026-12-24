@@ -52,12 +52,14 @@ const useGetStory = (
           });
           const response: QueryResponse<Story> = await request.json();
           if (response.statusCode === 403) {
-            throw new Error(
+            throw new ApiError(
               response.message ||
-                "You have reached your story limit. Sign up to continue reading!"
+                "You have reached your story limit. Sign up to continue reading!",
+              request.status
             );
           }
-          if (!response.success) throw new Error(response.message);
+          if (!response.success)
+            throw new ApiError(response.message, request.status);
           if (consumeGuestAccess) {
             queryClient.invalidateQueries({
               queryKey: [QUERY_KEYS.GET_STORY_QUOTA, "guest"],
@@ -72,12 +74,14 @@ const useGetStory = (
         });
         const response: QueryResponse<Story> = await request.json();
         if (response.statusCode === 403) {
-          throw new Error(
+          throw new ApiError(
             response.message ||
-              "You have reached your story limit. Sign up to continue reading!"
+              "You have reached your story limit. Sign up to continue reading!",
+            request.status
           );
         }
-        if (!response.success) throw new Error(response.message);
+        if (!response.success)
+          throw new ApiError(response.message, request.status);
         queryClient.invalidateQueries({
           queryKey: [QUERY_KEYS.GET_STORY_QUOTA, "user"],
         });
@@ -86,7 +90,7 @@ const useGetStory = (
         if (err instanceof ApiError) {
           throw err;
         }
-        throw new Error(getErrorMessage(err));
+        throw new Error(getErrorMessage(err), { cause: err });
       }
     },
     staleTime: Infinity,

@@ -63,7 +63,7 @@ const ResetPasswordScreen = () => {
 
     await resetPassword({
       email: user!.email,
-      token,
+      token: result.data.token,
       newPassword,
       setErrorCb: setError,
       onSuccess: () => {
@@ -75,7 +75,7 @@ const ResetPasswordScreen = () => {
 
   return (
     <SafeAreaWrapper variant="solid">
-      <View className="flex-1 bg-bgLight">
+      <View className="flex-1 bg-background-soft">
         <PageTitle
           title="Reset your password"
           goBack={() => navigator.goBack()}

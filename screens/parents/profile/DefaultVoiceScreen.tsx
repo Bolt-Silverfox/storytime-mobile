@@ -9,8 +9,10 @@ import AvailableVoices from "../../../components/AvailableVoices";
 import Icon from "../../../components/Icon";
 import SafeAreaWrapper from "../../../components/UI/SafeAreaWrapper";
 import useAuth from "../../../contexts/AuthContext";
+import { useTheme } from "../../../theme/ThemeContext";
 
 const DefaultVoiceScreen = () => {
+  const { tokens } = useTheme();
   const navigation = useNavigation();
   const { isGuest, user } = useAuth();
   const isGuestReader = isGuest || !user;
@@ -48,16 +50,16 @@ const DefaultVoiceScreen = () => {
 
   return (
     <SafeAreaWrapper variant="solid">
-      <View className="flex-1 bg-white">
-        <View className="flex-row items-center justify-between border-b border-b-border-lighter px-4 pb-4 pt-4">
+      <View className="flex-1 bg-surface">
+        <View className="flex-row items-center justify-between border-b border-b-line-soft px-4 pb-4 pt-4">
           <Pressable
             onPress={() => navigation.goBack()}
             accessibilityLabel="Go back"
             accessibilityRole="button"
           >
-            <Icon name="ArrowLeft" size={24} color="black" />
+            <Icon name="ArrowLeft" size={24} color={tokens.textStrong} />
           </Pressable>
-          <Text className="font-[abeezee] text-base text-black">
+          <Text className="font-[abeezee] text-base text-fg">
             Voice Selection
           </Text>
           <View className="w-6" />
@@ -67,12 +69,12 @@ const DefaultVoiceScreen = () => {
           contentContainerStyle={screenStyles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          <View className="mx-4 mt-6 flex-row items-center justify-between rounded-2xl border border-border-lighter p-4">
+          <View className="mx-4 mt-6 flex-row items-center justify-between rounded-2xl border border-line-soft p-4">
             <View className="flex-col gap-y-1">
-              <Text className="font-[abeezee] text-base text-text">
+              <Text className="font-[abeezee] text-base text-body">
                 Selected Story Voice
               </Text>
-              <Text className="font-[quilka] text-2xl text-black">
+              <Text className="font-[quilka] text-2xl text-fg">
                 {selectedVoiceDisplay?.displayName ??
                   selectedVoiceDisplay?.name ??
                   (!selectedVoice

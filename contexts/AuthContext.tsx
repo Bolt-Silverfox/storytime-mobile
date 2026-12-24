@@ -35,6 +35,7 @@ import {
   setGuestSessionRefreshCallback,
   refreshTokensWithLock,
   RefreshResult,
+  ApiError,
 } from "../apiFetch";
 import {
   BASE_URL,
@@ -45,9 +46,13 @@ import {
 import {
   getUserFacingError,
   sanitizeUserFacingMessage,
+  UserFacingError,
 } from "../utils/errorMessages";
 import * as Application from "expo-application";
-import { GoogleSignin } from "@react-native-google-signin/google-signin";
+import {
+  GoogleSignin,
+  isSuccessResponse,
+} from "@react-native-google-signin/google-signin";
 import { Alert, Platform } from "react-native";
 import {
   appleAuth,
@@ -507,16 +512,13 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       setErrorMessage(undefined);
       return await callback();
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Unexpected error, reload the app and try again";
+      const message = getUserFacingError(err);
       setErrorMessage(message);
       return {
         statusCode: 500,
         success: false,
         error: "NetworkError",
-        message: message.length ? message : "Unexpected error, try again",
+        message,
         timeStamp: new Date().toISOString(),
       };
     } finally {
@@ -789,9 +791,28 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     onSuccess();
   };
 
-  const processOAuthResponse = async (response: Record<string, unknown>) => {
+  const readOAuthBody = async (request: Response) => {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      body = null;
+    }
+    if (typeof body !== "object" || body === null) {
+      throw new ApiError("Authentication failed", request.status);
+    }
+    return body as Record<string, unknown>;
+  };
+
+  const processOAuthResponse = async (
+    response: Record<string, unknown>,
+    status: number
+  ) => {
     if (!response.success) {
-      throw new Error((response.message as string) || "Authentication failed");
+      throw new ApiError(
+        (response.message as string) || "Authentication failed",
+        status
+      );
     }
     const authData = (response.data as Record<string, unknown>) ?? response;
     if (!authData.jwt || !authData.refreshToken || !authData.user) {
@@ -814,27 +835,39 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
   const handleGoogleAuth = async () => {
     try {
       setIsLoading(true);
-      const googlePlayService = await GoogleSignin.hasPlayServices();
-      if (!googlePlayService)
-        throw new Error(
-          "You don't have google play services enabled, enable it and try again."
-        );
+      const playServicesCopy =
+        "You don't have google play services enabled, enable it and try again.";
+      let googlePlayService;
+      try {
+        googlePlayService = await GoogleSignin.hasPlayServices();
+      } catch (cause) {
+        throw new UserFacingError(playServicesCopy, { cause });
+      }
+      if (!googlePlayService) throw new UserFacingError(playServicesCopy);
       let googleResponse;
       try {
         googleResponse = await GoogleSignin.signIn();
       } catch (_) {
-        throw new Error("Authentication unsuccessful, try again");
+        throw new UserFacingError("Authentication unsuccessful, try again", {
+          cause: _,
+        });
       }
-      const { idToken } = googleResponse;
+      // google-signin v13+ returns a discriminated union instead of throwing
+      // on cancel, so the non-success case has to be handled explicitly --
+      // previously a cancel threw and was caught above.
+      if (!isSuccessResponse(googleResponse)) {
+        throw new UserFacingError("Authentication unsuccessful, try again");
+      }
+      const { idToken } = googleResponse.data;
       if (!idToken) {
-        throw new Error("No identity token returned");
+        throw new UserFacingError("No identity token returned");
       }
       const request = await fetch(`${BASE_URL}/auth/google`, {
         headers: publicHeaders,
         body: JSON.stringify({ id_token: idToken }),
         method: "POST",
       });
-      const response = await request.json();
+      const response = await readOAuthBody(request);
       if (
         request.status === 409 &&
         response.error === "ACCOUNT_EXISTS_LINK_REQUIRED"
@@ -845,7 +878,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         );
         return;
       }
-      await processOAuthResponse(response);
+      await processOAuthResponse(response, request.status);
     } catch (error) {
       Alert.alert(getUserFacingError(error));
     } finally {
@@ -874,7 +907,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
           firstName = appleAuthRequestResponse.fullName?.givenName;
           lastName = appleAuthRequestResponse.fullName?.familyName;
         } else {
-          throw new Error("Apple Auth Failed");
+          throw new UserFacingError("Apple Auth Failed");
         }
       } else {
         // Android
@@ -898,7 +931,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
 
       if (!idToken) {
-        throw new Error("No identity token returned");
+        throw new UserFacingError("No identity token returned");
       }
 
       const request = await fetch(`${BASE_URL}/auth/apple`, {
@@ -911,7 +944,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         method: "POST",
       });
 
-      const response = await request.json();
+      const response = await readOAuthBody(request);
       if (
         request.status === 409 &&
         response.error === "ACCOUNT_EXISTS_LINK_REQUIRED"
@@ -922,7 +955,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
         );
         return;
       }
-      await processOAuthResponse(response);
+      await processOAuthResponse(response, request.status);
     } catch (error) {
       Alert.alert(getUserFacingError(error));
     } finally {

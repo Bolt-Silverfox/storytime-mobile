@@ -5,7 +5,7 @@ import apiFetch from "../../../apiFetch";
 import { BASE_URL, QUERY_KEYS } from "../../../constants";
 import useAuth from "../../../contexts/AuthContext";
 import { QueryResponse } from "../../../types";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
+import { getUserFacingError } from "../../../utils/errorMessages";
 
 const useSetStoryProgress = ({
   storyId,
@@ -57,8 +57,8 @@ const useSetStoryProgress = ({
       // the per-page-turn popup spam.
       if (hasAlertedRef.current) return;
       hasAlertedRef.current = true;
-      const message = sanitizeUserFacingMessage(
-        err.message,
+      const message = getUserFacingError(
+        err,
         "Something went wrong saving your progress. Your reading is not affected."
       );
       Alert.alert("Story Progress", message);

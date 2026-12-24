@@ -13,39 +13,117 @@ jest.mock("expo-secure-store", () => ({
 }));
 
 import { ApiError } from "../apiFetch";
-import { getUserFacingError, sanitizeUserFacingMessage } from "./errorMessages";
+import {
+  SESSION_EXPIRED_MESSAGE,
+  getUserFacingError,
+  sanitizeCouponMessage,
+  sanitizeUserFacingMessage,
+} from "./errorMessages";
 
 const GENERIC = "Something went wrong. Please try again.";
+class FetchError extends Error {
+  constructor(message: string) {
+    super(`fetch failed: ${message}`);
+  }
+}
+
 const OFFLINE =
   "You appear to be offline. Check your connection and try again.";
 
+const PRESERVED_MESSAGES = [
+  "Authentication token has expired",
+  "Custom voices are available on premium plans only.",
+  "Email already exists",
+  "Email already in use",
+  "Email not verified",
+  "Email not verified. Please check your inbox.",
+  "Free users cannot change their voice after selecting one. Upgrade to premium to unlock all voices.",
+  "Incorrect PIN",
+  "Incorrect PIN or no PIN set",
+  "Invalid OTP",
+  "Invalid OTP or PIN mismatch",
+  "Invalid credentials",
+  "invalid credentials",
+  "Invalid email format",
+  "Invalid email or password",
+  "invalid email, try again",
+  "Invalid or expired OTP",
+  "Invalid or expired guest session",
+  "Invalid or expired token",
+  "Invalid password",
+  "Invalid password reset link",
+  "Invalid reset token",
+  "Invalid verification token",
+  "New PIN and confirmation do not match",
+  "New PIN cannot be the same as old PIN",
+  "OTP has expired. Please request a new one.",
+  "OTP is required",
+  "OTP must be exactly 6 digits",
+  "PIN must be exactly 6 digits",
+  "Password is too long (max 32 characters)",
+  "Password must be at least 8 characters long and contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 symbol",
+  "Reset token has expired",
+  "Reset token is required",
+  "Session invalid or expired",
+  "Story limit reached",
+  "Story limit reached. Upgrade to premium for unlimited access.",
+  "The verification code has expired",
+  "Too Many Requests",
+  "Too many requests",
+  "Too many requests. Please wait a moment and try again.",
+  "Unauthorized - invalid or expired guest session",
+  "Upgrade to premium to switch voices",
+  "User with this email already exists",
+  "You do not have access to this voice. Upgrade to premium to unlock all voices.",
+  "You have reached your story limit. Sign up to continue reading!",
+  "You have reached your story limit. Upgrade to premium for unlimited stories!",
+  "You have used all your free stories",
+  "You've already selected a voice. Upgrade to premium to switch voices.",
+  "You\u2019ve made too many requests. Please wait a moment and try again.",
+  "You\u2019ve made too many requests. Please wait a moment and try again, or upgrade to premium for higher limits.",
+  "Your subscription has expired",
+  "password must be longer than or equal to 8 characters",
+  "fullName must be shorter than or equal to 100 characters",
+  "email must be an email",
+  "email should not be empty",
+  "fullName must be a string",
+  "Premium subscription required for custom voices",
+  "Invalid coupon code",
+  "Coupon is no longer valid",
+  "Coupon is no longer valid or has reached its usage limit",
+  "Coupon or account no longer available",
+  "This coupon has expired",
+  "This coupon has no valid free days",
+  "This coupon has reached its usage limit",
+  "This coupon is no longer active",
+  "This coupon is not yet valid",
+  "This coupon type cannot be redeemed here",
+  "You have already redeemed this coupon",
+];
+
 describe("sanitizeUserFacingMessage", () => {
-  it("passes through copy that matches the allowlist", () => {
-    for (const message of [
-      "Email not verified",
-      "Invalid email or password",
-      "Invalid password reset link",
-      "Your subscription has expired",
-      "You have used all your free stories",
-      "Upgrade to premium to switch voices",
-      "Incorrect PIN",
-      "The verification code has expired",
-      // Verbatim from storytime_be/src/coupon/. If the backend rewords one of
-      // these, this test is what tells us the allowlist needs updating.
-      "Invalid coupon code",
-      "Coupon is no longer valid",
-      "Coupon is no longer valid or has reached its usage limit",
-      "Coupon or account no longer available",
-      "This coupon has expired",
-      "This coupon has no valid free days",
-      "This coupon has reached its usage limit",
-      "This coupon is no longer active",
-      "This coupon is not yet valid",
-      "This coupon type cannot be redeemed here",
-      "You have already redeemed this coupon",
-    ]) {
-      expect(sanitizeUserFacingMessage(message)).toBe(message);
-    }
+  it("passes this module's session-expired copy through verbatim", () => {
+    expect(sanitizeUserFacingMessage(SESSION_EXPIRED_MESSAGE, "nope")).toBe(
+      "Your session has expired. Please log in again."
+    );
+  });
+
+  it.each(PRESERVED_MESSAGES)("passes %j through verbatim", (message) => {
+    expect(sanitizeUserFacingMessage(message)).toBe(message);
+    expect(getUserFacingError(new ApiError(message, 400))).toBe(message);
+  });
+
+  it.each([
+    "Invalid password hash for user 123",
+    "Token expired for tenant 9",
+    "Coupon code has expired for tenant 9",
+    "invalid credentials for user 42",
+    "Incorrect PIN for account 7f3a",
+    "Story limit reached for shard 3",
+    "Your subscription has expired: row 9 missing",
+    "password must be longer than or equal to 8 characters; dump follows",
+  ])("rejects %j", (message) => {
+    expect(sanitizeUserFacingMessage(message)).toBe(GENERIC);
   });
 
   it("replaces messages that match nothing in the allowlist", () => {
@@ -115,7 +193,7 @@ describe("sanitizeUserFacingMessage", () => {
     );
   });
 
-  it("reports offline errors as offline, ahead of any fallback", () => {
+  it("never calls a bare message offline", () => {
     // expo/fetch (the global fetch since SDK 56) prefixes the native
     // description with "fetch failed: ", so that is the shape this app sees
     // today. The bare forms below are the same NSURLError/OkHttp descriptions
@@ -133,7 +211,8 @@ describe("sanitizeUserFacingMessage", () => {
       "The network connection was lost.",
       "timeout",
     ]) {
-      expect(sanitizeUserFacingMessage(transport, "nope")).toBe(OFFLINE);
+      expect(sanitizeUserFacingMessage(transport, "nope")).toBe("nope");
+      expect(getUserFacingError(new TypeError(transport))).toBe(OFFLINE);
     }
   });
 
@@ -238,9 +317,7 @@ describe("getUserFacingError", () => {
     // FetchError ("fetch failed: ..."), XHR paths with RN's own TypeError.
     expect(
       getUserFacingError(
-        new Error(
-          "fetch failed: The Internet connection appears to be offline."
-        )
+        new FetchError("The Internet connection appears to be offline.")
       )
     ).toBe(OFFLINE);
     expect(getUserFacingError(new TypeError("Network request failed"))).toBe(
@@ -261,5 +338,230 @@ describe("getUserFacingError", () => {
     expect(
       getUserFacingError(new ApiError("Network request failed", 500))
     ).toBe("Something went wrong on our end. Please try again shortly.");
+  });
+
+  it("tells the user to retry, not to sign in again, when a token refresh failed transiently", () => {
+    const err = new ApiError(
+      "Authentication temporary failure, try again",
+      401
+    );
+    err.transientAuth = true;
+    expect(getUserFacingError(err)).toBe(
+      "We couldn't confirm you're signed in. Please try again."
+    );
+  });
+});
+
+describe("offline classification", () => {
+  const cyclic = new Error("Network request failed");
+  cyclic.cause = cyclic;
+  const wrap = (cause: unknown) =>
+    new Error(cause instanceof Error ? cause.message : String(cause), {
+      cause,
+    });
+
+  it.each([
+    [
+      "a TypeError from fetch",
+      new TypeError("Network request failed"),
+      OFFLINE,
+    ],
+    [
+      "an expo FetchError",
+      new FetchError("The Internet connection appears to be offline."),
+      OFFLINE,
+    ],
+    [
+      "a transport error wrapped in a cause",
+      wrap(new TypeError("Network request failed")),
+      OFFLINE,
+    ],
+    [
+      "a transport error two causes down",
+      wrap(wrap(new FetchError("The network connection was lost."))),
+      OFFLINE,
+    ],
+    ["a plain Error", new Error("Network request failed"), "fallback"],
+    [
+      "a plain Error wrapping a plain Error",
+      wrap(new Error("fetch failed: Unable to resolve host")),
+      "fallback",
+    ],
+    ["an ApiError", new ApiError("Network request failed", 200), GENERIC],
+    ["a cyclic cause chain", cyclic, "fallback"],
+  ])("classifies %s", (_label, thrown, copy) => {
+    expect(getUserFacingError(thrown, "fallback")).toBe(copy);
+  });
+
+  it("does not report a plain Error as offline in the coupon path", () => {
+    expect(
+      sanitizeCouponMessage(new Error("Network request failed"), "fallback")
+    ).toBe("fallback");
+  });
+});
+
+describe("getUserFacingError with a site fallback", () => {
+  const SITE = "Failed to link Google account.";
+
+  it.each([
+    [
+      "an HTTP 500 whose body reads like a transport failure",
+      new ApiError("Network request failed", 500),
+      "Something went wrong on our end. Please try again shortly.",
+    ],
+    [
+      "an HTTP 429 with an unshowable body",
+      new ApiError("Throttled", 429),
+      "Too many requests. Please wait a moment and try again.",
+    ],
+    ["a transport failure", new TypeError("Network request failed"), OFFLINE],
+    ["an unrecognised error", new Error("kaboom at line 3"), SITE],
+    ["a thrown string", "Network request failed", SITE],
+  ])("shows the right copy for %s", (_label, thrown, copy) => {
+    expect(getUserFacingError(thrown, SITE)).toBe(copy);
+  });
+
+  it("lets its own copy through a later string sanitiser", () => {
+    for (const copy of [
+      OFFLINE,
+      GENERIC,
+      "Too many requests. Please wait a moment and try again.",
+      "Something went wrong on our end. Please try again shortly.",
+      "We couldn't confirm you're signed in. Please try again.",
+    ]) {
+      expect(sanitizeUserFacingMessage(copy, "nope")).toBe(copy);
+    }
+  });
+});
+
+describe("getUserFacingError with a wrapped ApiError", () => {
+  const wrap = (err: unknown) => new Error("wrapped", { cause: err });
+
+  it("uses the status copy of an ApiError found in `cause`", () => {
+    expect(getUserFacingError(wrap(new ApiError("Throttled", 429)))).toBe(
+      "Too many requests. Please wait a moment and try again."
+    );
+    expect(getUserFacingError(wrap(new ApiError("Missing row", 404)))).toBe(
+      "We couldn't find that. It may have been removed."
+    );
+  });
+
+  it("uses transient-auth copy for a wrapped transient 401", () => {
+    const err = new ApiError(
+      "Authentication temporary failure, try again",
+      401
+    );
+    err.transientAuth = true;
+    expect(getUserFacingError(wrap(err))).toBe(
+      "We couldn't confirm you're signed in. Please try again."
+    );
+  });
+
+  it("finds an ApiError more than one level down", () => {
+    expect(getUserFacingError(wrap(wrap(new ApiError("Throttled", 429))))).toBe(
+      "Too many requests. Please wait a moment and try again."
+    );
+  });
+
+  it("does not loop on a cyclic cause chain", () => {
+    const a = new Error("a");
+    const b = new Error("b", { cause: a });
+    (a as Error & { cause?: unknown }).cause = b;
+    expect(getUserFacingError(a)).toBe(GENERIC);
+  });
+});
+
+describe("message length guard", () => {
+  it("rejects a huge message without scanning it quadratically", () => {
+    const huge = "subscription ".repeat(8000);
+    const start = Date.now();
+    expect(sanitizeUserFacingMessage(huge)).toBe(GENERIC);
+    expect(Date.now() - start).toBeLessThan(100);
+  });
+});
+
+describe("sanitizeCouponMessage", () => {
+  const FALLBACK = "That coupon couldn't be applied.";
+
+  it("passes through the backend's coupon messages verbatim", () => {
+    for (const message of [
+      "Invalid coupon code",
+      "Coupon is no longer valid",
+      "Coupon is no longer valid or has reached its usage limit",
+      "Coupon or account no longer available",
+      "This coupon has expired",
+      "This coupon has no valid free days",
+      "This coupon has reached its usage limit",
+      "This coupon is no longer active",
+      "This coupon is not yet valid",
+      "This coupon type cannot be redeemed here",
+      "You have already redeemed this coupon",
+    ]) {
+      expect(sanitizeCouponMessage(message, FALLBACK)).toBe(message);
+    }
+  });
+
+  it("rejects text that only matches a general pattern such as an expired code", () => {
+    for (const message of [
+      "Coupon code has expired for tenant 9",
+      "The verification code has expired",
+      "Invalid email or password",
+      "coupon cache has expired for tenant 9, refetching from origin",
+    ]) {
+      expect(sanitizeCouponMessage(message, FALLBACK)).toBe(FALLBACK);
+    }
+  });
+
+  it("does not call a bare message offline", () => {
+    expect(sanitizeCouponMessage("Network request failed", FALLBACK)).toBe(
+      FALLBACK
+    );
+  });
+
+  it("never reports an HTTP error as offline, even when its body reads like one", () => {
+    expect(
+      sanitizeCouponMessage(
+        new ApiError("Network request failed", 500),
+        FALLBACK
+      )
+    ).toBe(FALLBACK);
+    expect(
+      sanitizeCouponMessage(
+        new Error("wrapped", {
+          cause: new ApiError("Network request failed", 500),
+        }),
+        FALLBACK
+      )
+    ).toBe(FALLBACK);
+  });
+
+  it("keeps the coupon message of an HTTP error", () => {
+    expect(
+      sanitizeCouponMessage(
+        new ApiError("This coupon has expired", 400),
+        FALLBACK
+      )
+    ).toBe("This coupon has expired");
+  });
+
+  it("reports a transport failure thrown by fetch as offline", () => {
+    expect(
+      sanitizeCouponMessage(new TypeError("Network request failed"), FALLBACK)
+    ).toBe(OFFLINE);
+  });
+
+  it("reports a transport failure as offline even when its wrapper has no message", () => {
+    expect(
+      sanitizeCouponMessage(
+        new Error("", { cause: new TypeError("Network request failed") }),
+        FALLBACK
+      )
+    ).toBe(OFFLINE);
+  });
+
+  it("falls back for empty or non-string values", () => {
+    expect(sanitizeCouponMessage(new Error(""), FALLBACK)).toBe(FALLBACK);
+    expect(sanitizeCouponMessage(undefined, FALLBACK)).toBe(FALLBACK);
+    expect(sanitizeCouponMessage({ code: 1 }, FALLBACK)).toBe(FALLBACK);
   });
 });

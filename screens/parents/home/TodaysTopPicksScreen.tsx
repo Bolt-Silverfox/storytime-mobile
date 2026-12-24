@@ -53,7 +53,7 @@ const TodaysTopPicksScreen = () => {
 
   return (
     <SafeAreaWrapper variant="transparent">
-      <View className="flex flex-1 bg-bgLight">
+      <View className="flex flex-1 bg-background-soft">
         <CustomImageBackground
           source={{
             uri: "https://res.cloudinary.com/billmal/image/upload/v1769762827/storytime/assets/generate_an_children_story_book_image_for_the_theme__Mystery_problem_solving__4_1_wx1rwq.jpg",
@@ -87,8 +87,8 @@ const TodaysTopPicksScreen = () => {
             refetch={refetch}
           />
         ) : !stories?.length ? (
-          <View className="flex flex-1 flex-col items-center justify-center gap-y-3 bg-bgLight px-5">
-            <Text className="font-[abeezee] text-xl text-black">
+          <View className="flex flex-1 flex-col items-center justify-center gap-y-3 bg-background-soft px-5">
+            <Text className="font-[abeezee] text-xl text-fg">
               No top picks from us yet
             </Text>
             <CustomButton

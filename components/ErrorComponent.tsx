@@ -15,8 +15,8 @@ const ErrorComponent = ({
   refetch: () => void;
 }) => {
   return (
-    <View className="my-4 flex w-full flex-col items-center justify-center gap-y-4 rounded-2xl bg-bg-light px-6 py-10">
-      <Text className="text-center font-[quilka] text-lg text-primary">
+    <View className="my-4 flex w-full flex-col items-center justify-center gap-y-4 rounded-2xl bg-background-soft px-6 py-10">
+      <Text className="text-center font-[quilka] text-lg text-brand-text">
         {message?.trim() || "An unexpected error occurred!"}
       </Text>
       <TouchableOpacity

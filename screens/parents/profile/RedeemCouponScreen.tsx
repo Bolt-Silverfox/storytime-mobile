@@ -15,10 +15,12 @@ import {
   useRedeemCoupon,
   useValidateCoupon,
 } from "../../../hooks/tanstack/mutationHooks/useCoupon";
-import { sanitizeUserFacingMessage } from "../../../utils/errorMessages";
+import { useTheme } from "../../../theme/ThemeContext";
+import { sanitizeCouponMessage } from "../../../utils/errorMessages";
 import { ERROR_MESSAGES } from "../../../constants/ui";
 
 const RedeemCouponScreen = () => {
+  const { tokens } = useTheme();
   const navigation = useNavigation();
   const [couponCode, setCouponCode] = useState("");
   const [validationResult, setValidationResult] = useState<{
@@ -43,8 +45,8 @@ const RedeemCouponScreen = () => {
       onError: (err) =>
         setValidationResult({
           valid: false,
-          message: sanitizeUserFacingMessage(
-            err.message,
+          message: sanitizeCouponMessage(
+            err,
             ERROR_MESSAGES.coupon.applyFailed
           ),
         }),
@@ -62,8 +64,8 @@ const RedeemCouponScreen = () => {
       onError: (err) =>
         setValidationResult({
           valid: false,
-          message: sanitizeUserFacingMessage(
-            err.message,
+          message: sanitizeCouponMessage(
+            err,
             ERROR_MESSAGES.coupon.applyFailed
           ),
         }),
@@ -83,11 +85,9 @@ const RedeemCouponScreen = () => {
             onPress={() => navigation.goBack()}
             activeOpacity={0.7}
           >
-            <Feather name="arrow-left" size={22} color="#1a1a1a" />
+            <Feather name="arrow-left" size={22} color={tokens.textStrong} />
           </TouchableOpacity>
-          <Text className="font-[quilka] text-2xl text-black">
-            Redeem Coupon
-          </Text>
+          <Text className="font-[quilka] text-2xl text-fg">Redeem Coupon</Text>
         </View>
 
         {redeemResult ? (
@@ -96,10 +96,10 @@ const RedeemCouponScreen = () => {
             <View className="size-20 items-center justify-center rounded-full bg-green-100">
               <Feather name="check-circle" size={40} color="#16a34a" />
             </View>
-            <Text className="text-center font-[quilka] text-2xl text-green-700">
+            <Text className="text-center font-[quilka] text-2xl text-success-strong">
               Premium Unlocked!
             </Text>
-            <Text className="text-center font-[abeezee] text-base text-gray-600">
+            <Text className="text-center font-[abeezee] text-base text-body">
               {redeemResult.message}
             </Text>
             <View className="w-full rounded-2xl bg-green-50 px-4 py-4">
@@ -126,13 +126,13 @@ const RedeemCouponScreen = () => {
         ) : (
           /* Input state */
           <View className="flex-col gap-y-6">
-            <Text className="font-[abeezee] text-base text-gray-600">
+            <Text className="font-[abeezee] text-base text-body">
               Enter your coupon code below to unlock free premium access.
             </Text>
 
             {/* Code input */}
             <View className="flex-col gap-y-3">
-              <Text className="font-[abeezee] text-sm font-medium text-gray-500">
+              <Text className="font-[abeezee] text-sm font-medium text-muted">
                 Coupon Code
               </Text>
               <TextInput
@@ -144,7 +144,7 @@ const RedeemCouponScreen = () => {
                 placeholder="e.g. SUMMER25"
                 autoCapitalize="characters"
                 autoCorrect={false}
-                className="rounded-2xl border border-border-light bg-white px-4 py-3 font-[abeezee] text-base tracking-widest"
+                className="rounded-2xl border border-line-input bg-surface px-4 py-3 font-[abeezee] text-base tracking-widest text-fg"
               />
             </View>
 
