@@ -70,8 +70,8 @@ export function initSentry() {
   // Kept for backward compatibility with index.ts.
 }
 
-export function setSentryUser(id: string, email?: string) {
-  Sentry.setUser({ id, email });
+export function setSentryUser(id: string) {
+  Sentry.setUser({ id });
 }
 
 export function clearSentryUser() {
