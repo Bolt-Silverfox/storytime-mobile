@@ -2,6 +2,7 @@ import { Alert, Text } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import useAuth, { AuthProvider } from "./AuthContext";
+import { setSentryUser } from "../utils/sentry";
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
   getItem: jest.fn().mockResolvedValue(null),
@@ -369,5 +370,6 @@ describe.each([
     await alerted();
     expect(alertSpy).not.toHaveBeenCalled();
     expect(ctx.user).toEqual({ id: "u1", email: EMAIL });
+    expect(setSentryUser).toHaveBeenLastCalledWith("u1");
   });
 });

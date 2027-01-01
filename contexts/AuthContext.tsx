@@ -479,7 +479,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
           }
 
           setUser(restoredUser);
-          setSentryUser(restoredUser.id, restoredUser.email);
+          setSentryUser(restoredUser.id);
           setCrashlyticsUser(restoredUser.id);
         } catch {
           // Corrupted user data - clear it and reset
@@ -661,7 +661,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     );
     await AsyncStorage.setItem("user", JSON.stringify(loginData.data.user));
     setUser(loginData.data.user);
-    setSentryUser(loginData.data.user.id, loginData.data.user.email);
+    setSentryUser(loginData.data.user.id);
     setCrashlyticsUser(loginData.data.user.id);
   };
 
@@ -828,7 +828,7 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
     await AsyncStorage.setItem("user", JSON.stringify(authData.user));
     const oauthUser = authData.user as User;
     setUser(oauthUser);
-    setSentryUser(oauthUser.id, oauthUser.email);
+    setSentryUser(oauthUser.id);
     setCrashlyticsUser(oauthUser.id);
   };
 
