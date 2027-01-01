@@ -103,7 +103,13 @@
     }
   },
   "overrides": {
-    "react-test-renderer": "19.1.0"
+    "react-test-renderer": "19.1.0",
+    "@expo/cli": {
+      "zod@^3.25.76": "$zod"
+    },
+    "@firebase/firestore": {
+      "@grpc/grpc-js@~1.9.0": "~1.13.7"
+    }
   },
   "private": true,
   "engines": {
